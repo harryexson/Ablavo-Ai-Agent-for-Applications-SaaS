@@ -5,12 +5,13 @@
 | | |
 |---|---|
 | Repository | harryexson/Ablavo-Ai-Agent-for-Applications-SaaS |
-| Branch | audit/standalone-ai-saas-remediation (local, uncommitted at time of writing) |
+| Branch | audit/standalone-ai-saas-remediation, pushed; pull request 1 open against main, not merged |
 | Base commit | e455cb4 |
 | Initial condition | 59 tests passing, but critical security and billing defects they did not cover |
-| Final condition on the branch | 175 tests passing, type checks pass, 3 web apps build one at a time, SDKs install independently, AI evaluation fails one category |
-| Deployed environments | Unchanged: production and staging still run pre-audit code |
-| Readiness score | 37 → 63 / 100 |
+| Final condition on the branch | GitHub Actions at 648cd6d: 204 tests in 16 files pass, type check, SDK install, builds and critical dependency audit pass; AI evaluation fails (unsupported-question refusal 4/6). Playwright tests never passed and are not in CI. |
+| Deployed environments | Unchanged: production runs pre-audit code (commit f4e829c); the staging API is switched off |
+| Readiness score | 37 → 70 / 100 (see PRODUCTION_READINESS_REPORT.md) |
+| Status update 2026-12-03 | Since the first version of this report: end-user export and deletion, operator dashboard, TOTP two-factor, developer documentation pages and OpenAPI response schemas, coverage report and trusted-only completion toggles were added. Register entries below that describe these as open (DOC-01, ADM-01, ONB-01, PRIV-01, BIL-05, SEC-09) are superseded by the matrix. SEC-12 is mitigated by taking staging offline. Migration 0002 is new. |
 | Recommendation | **STAGING READY** (the audit branch is suitable for isolated staging verification). Not ready for customers. |
 
 This was a single-pass review by one automated reviewer. It is not a penetration test or a compliance assessment. Sections of the brief not covered in depth are listed under "Limits of this audit".
@@ -581,6 +582,7 @@ Enter secrets only in the provider's own settings screens. Never paste them into
 
 ## Limits of this audit
 
+- Register entries were not individually rewritten after the second round of work; the status update at the top and the feature matrix are current, the entries are not. The modules named in the consolidated brief (video documentation studio, Chrome extension, privacy redaction, voice agent, learning center, visual workflow builder, OAuth/SSO, version history) are not built.
 - Not run: load, performance, accessibility, mobile-layout, SEO or voice tests; Docker image build; migrations against a separate Postgres instance (production and staging did apply them at startup); backup restore.
 - Reviewed only lightly or not at all: developer console UI behaviour, React Native source, manifest discovery quality, visual builders, circular package dependencies, database query plans.
 - The brief asks for safe migrations where schema drifts; no schema change was needed, so none was made. Drift between schema.ts and the migration files was not separately checked.

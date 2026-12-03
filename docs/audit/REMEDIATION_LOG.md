@@ -19,6 +19,10 @@ Branch `audit/standalone-ai-saas-remediation`, from e455cb4, in order of work. D
 | 13 | Browser run: ONB-02, DX-01 | apps/demo-app, scripts/seed-demo.ts | | Re-run passed |
 | 14 | PRIV-02 deletion | services/purge.ts and three routes | deletion.test.ts (2) | Failed before, pass after |
 | 15 | Completed .env.example; reports | .env.example, docs/audit | | |
+| 16 | Missing features: end-user export and deletion (PRIV-01), operator dashboard (ADM-01), TOTP two-factor (SEC-09), docs pages and OpenAPI schemas (DOC-01), coverage report, trusted-only completion (ONB-01) | services/{mfa,purge}.ts, packages/auth/src/totp.ts, apps/marketing docs pages, knowledge-engine/coverage.ts, migration 0002 | mfa, end-users, operator, openapi, coverage, totp tests | Pass on GitHub CI (204 tests); new screens not viewed in a browser |
+| 17 | Browser tests | tests/e2e/demo.spec.ts, playwright.config.ts | 1 spec | Never passed; first run failed, not diagnosed; not in CI |
+| 18 | GitHub CI run; dependency fix | package.json overrides, pnpm-lock.yaml | | First run failed on a critical cross-spawn advisory; pinned ^7.1.0; verify job now passes |
+| 19 | SEC-12: staging taken offline | Railway staging service settings | | Idle start command; not a code change |
 
 ## Behaviour changes to review before merging
 
