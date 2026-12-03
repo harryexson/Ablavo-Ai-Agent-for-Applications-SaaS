@@ -32,6 +32,11 @@ export const users = pgTable("users", {
   emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
   /** "superadmin" grants the platform console. It never grants tenant data access by itself. */
   platformRole: text("platform_role"),
+  /** Two-factor sign-in: the secret is encrypted; recovery codes are stored as hashes. */
+  totpSecretEnc: text("totp_secret_enc"),
+  totpEnabledAt: timestamp("totp_enabled_at", { withTimezone: true }),
+  totpLastStep: integer("totp_last_step"),
+  recoveryCodeHashes: jsonb("recovery_code_hashes").$type<string[]>(),
   createdAt: createdAt(),
 });
 
@@ -427,7 +432,7 @@ export const actionExecutions = pgTable(
     actionKey: text("action_key").notNull(),
     sessionId: text("session_id").notNull(),
     endUserId: text("end_user_id").notNull(),
-    status: text("status").notNull(), // pending_confirmation | executing | succeeded | failed | rejected | cancelled
+    status: text("status").notNull(), // pending_confirmation | executing | succeeded | failed | unknown | rejected | cancelled
     input: jsonb("input").$type<Record<string, unknown>>(),
     output: jsonb("output").$type<Record<string, unknown>>(),
     error: text("error"),

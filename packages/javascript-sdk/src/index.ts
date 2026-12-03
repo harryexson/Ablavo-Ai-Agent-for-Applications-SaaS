@@ -62,7 +62,8 @@ export interface JsonSchema {
 
 export interface ActionResult {
   id: string;
-  status: "succeeded" | "failed" | "rejected" | "cancelled" | "executing" | "pending_confirmation";
+  /** "unknown": the host may or may not have completed the work. Don't treat it as success or retry blindly. */
+  status: "succeeded" | "failed" | "unknown" | "rejected" | "cancelled" | "executing" | "pending_confirmation";
   output?: Record<string, unknown>;
   error?: string;
 }
@@ -325,9 +326,13 @@ export class AgentClient {
     return this.request("POST", `/v1/agent/actions/${executionId}/cancel`, {});
   }
 
-  /** Runs a registered action from your own UI. Actions requiring confirmation need `confirmed: true`. */
-  execute(actionKey: string, input: Record<string, unknown>, confirmed = false) {
-    return this.request<ActionResult>("POST", "/v1/actions/execute", { actionKey, input, confirmed });
+  /**
+   * Runs a registered action from your own UI. If it needs confirmation this throws an AgentError with
+   * code "confirmation_required" and `details.executionId`: show the user what will happen, then call
+   * confirmAction(executionId) or cancelAction(executionId).
+   */
+  execute(actionKey: string, input: Record<string, unknown>) {
+    return this.request<ActionResult>("POST", "/v1/actions/execute", { actionKey, input });
   }
 
   /* ----------------------------------------- Onboarding ----------------------------------------- */

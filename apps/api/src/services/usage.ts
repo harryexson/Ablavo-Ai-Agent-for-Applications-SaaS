@@ -2,6 +2,9 @@ import { type Metric, type Plan, checkMonthly, currentPeriod, getPlan } from "@a
 import { type Database, and, eq, sql, subscriptions, usageRecords } from "@ablavo/database";
 import { AppError, newId } from "@ablavo/shared";
 
+/** True while Stripe can still bill the subscription (anything but fully canceled). */
+export const hasLiveSubscription = (sub: { stripeSubscriptionId: string | null; status: string } | null) => Boolean(sub?.stripeSubscriptionId && !["canceled", "incomplete_expired"].includes(sub.status));
+
 export class UsageService {
   constructor(private readonly db: Database) {}
 

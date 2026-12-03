@@ -14,16 +14,15 @@ const ROWS: [string, (p: (typeof PLANS)[keyof typeof PLANS]) => string][] = [
   ["Production deployment", (p) => (p.features.includes("production") ? "✓" : "Sandbox")],
   ["Secure actions", (p) => (p.features.includes("actions") ? "✓" : "Sandbox")],
   ["Voice", (p) => (p.features.includes("voice") ? "✓" : "—")],
-  ["Assessments & certificates", (p) => (p.features.includes("certificates") ? "✓" : p.features.includes("assessments") ? "Assessments" : "—")],
+  ["Assessments & certificate IDs", (p) => (p.features.includes("certificates") ? "✓" : p.features.includes("assessments") ? "Assessments" : "—")],
   ["Client workspaces (agencies)", (p) => (p.features.includes("client_workspaces") ? "✓" : "—")],
-  ["SSO & custom AI providers", (p) => (p.features.includes("sso") ? "✓" : "—")],
 ];
 
 const FAQ = [
   ["What counts as an AI message?", "One assistant reply to an end user. Onboarding progress, training steps, highlights and analytics don't count. Your sandbox tests count toward the same allowance."],
   ["What happens if we go over?", "Paid plans keep working and the extra messages are billed at your plan's per-message rate at the end of the month. Owners can set a spending cap, including $0 to stop at the included allowance."],
-  ["Do I get the API or the SDK?", "Both, on every plan: the REST API, JavaScript, React and React Native SDKs and the drop-in widget."],
-  ["Which AI models do you use?", "A built-in grounded model is included. You can bring OpenAI, Anthropic or Gemini models and choose which providers may process your data."],
+  ["Do I get the API or the SDK?", "Both, on every plan: the REST API, the JavaScript and React SDKs and the drop-in widget. A React Native SDK is in preview."],
+  ["Which AI models do you use?", "A basic built-in engine that quotes your documentation is included for testing. OpenAI, Anthropic and Gemini models can be used where they are enabled, and you choose which providers may process your data."],
   ["Can I change or cancel anytime?", "Yes. Upgrades are prorated; cancellations take effect at the end of the billing period. Annual plans include two months free."],
 ];
 

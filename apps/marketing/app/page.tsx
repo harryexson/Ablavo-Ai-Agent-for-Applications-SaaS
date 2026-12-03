@@ -8,8 +8,8 @@ const FEATURES = [
   ["Learns your application", "Add docs, help centers, FAQs, PDFs and OpenAPI specs. Hybrid search finds the right passage; answers cite their sources and say so when they don't know."],
   ["Knows where the user is", "Your SDK sends the current page and visible controls. The assistant only refers to features and buttons you registered — it never invents UI."],
   ["Role-aware onboarding", "Checklists that adapt to each user's role and permissions, complete themselves when users do the work, and persist across devices."],
-  ["Interactive training", "Guided walkthroughs that spotlight real controls, hands-on lessons that wait for the user to act, demos, quizzes and certificates."],
-  ["Does the task, safely", "Register actions with typed inputs. Every run is permission-checked on your server, confirmed by the user, signed and audited."],
+  ["Interactive training", "Guided walkthroughs that spotlight real controls, hands-on lessons that wait for the user to act, demos and quizzes with completion records."],
+  ["Does the task, safely", "Register actions with typed inputs. Every run is permission-checked on our server, signed and audited, and anything above low risk waits for the user to confirm."],
   ["Analytics that close the loop", "See unanswered questions, onboarding drop-off, training completion, failed actions, latency and AI cost per app."],
 ];
 
@@ -99,7 +99,7 @@ export default function Home() {
                 Explore developer docs →
               </a>
             </div>
-            <p className="mt-5 text-[13px] text-ink-3">Free plan · No credit card · REST API, JavaScript, React and React Native SDKs</p>
+            <p className="mt-5 text-[13px] text-ink-3">Free plan · No credit card · REST API, JavaScript and React SDKs</p>
           </div>
           <ProductMock />
         </div>

@@ -1,6 +1,8 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { randomToken } from "@ablavo/shared";
 
+export * from "./totp";
+
 /* ------------------------------------------- Passwords ------------------------------------------ */
 const SCRYPT_N = 16384;
 const SCRYPT_KEYLEN = 64;

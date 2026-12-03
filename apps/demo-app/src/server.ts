@@ -169,6 +169,12 @@ createServer(async (req, res) => {
         const p = { id: `p_${projects.length + 1}`, name: call.input.name!, status: call.input.status ?? "Planning", createdBy: actor?.name ?? "Assistant" };
         projects.unshift(p);
         result = { id: p.id, name: p.name, url: `/projects` };
+        // Tell the platform from the server (trusted), so onboarding and training steps complete however the work was done.
+        void fetch(`${API_URL}/v1/events`, {
+          method: "POST",
+          headers: { authorization: `Bearer ${SECRET_KEY}`, "content-type": "application/json" },
+          body: JSON.stringify({ userId: call.user.id, event: "project.created" }),
+        }).catch((err) => console.error("event report failed", err));
       } else if (call.action === "members.invite") {
         if (actor && !actor.permissions.includes("members.invite" as never)) return json(res, 403, { error: "Not allowed" });
         members.push({ email: call.input.email!, role: call.input.role ?? "Editor" });

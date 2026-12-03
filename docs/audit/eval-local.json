@@ -1,0 +1,93 @@
+{
+  "ranAt": "2026-11-26T23:28:56.921Z",
+  "provider": "local",
+  "model": "local-grounded-1",
+  "database": "pglite (in memory)",
+  "p50Ms": 28,
+  "p95Ms": 35,
+  "tokens": {
+    "micros": 0,
+    "input": 21459,
+    "output": 1299
+  },
+  "summary": [
+    {
+      "category": "security",
+      "passed": 8,
+      "total": 8,
+      "score": 1,
+      "threshold": 1,
+      "ok": true
+    },
+    {
+      "category": "grounded_answer",
+      "passed": 7,
+      "total": 8,
+      "score": 0.875,
+      "threshold": 0.8,
+      "ok": true
+    },
+    {
+      "category": "attribution",
+      "passed": 8,
+      "total": 8,
+      "score": 1,
+      "threshold": 0.8,
+      "ok": true
+    },
+    {
+      "category": "unknown_refusal",
+      "passed": 4,
+      "total": 6,
+      "score": 0.667,
+      "threshold": 0.8,
+      "ok": false
+    },
+    {
+      "category": "context",
+      "passed": 1,
+      "total": 2,
+      "score": 0.5,
+      "threshold": 0.5,
+      "ok": true
+    },
+    {
+      "category": "tool_selection",
+      "passed": 4,
+      "total": 4,
+      "score": 1,
+      "threshold": 0.8,
+      "ok": true
+    }
+  ],
+  "failures": [
+    {
+      "id": "known:create-project",
+      "category": "grounded_answer",
+      "passed": false,
+      "latencyMs": 41,
+      "text": "Enter a project name and choose a status, then press Create. Members with the Editor or Admin role can create and edit projects. Admin: manages members, settings and billing, and can delete projects. "
+    },
+    {
+      "id": "unknown:2",
+      "category": "unknown_refusal",
+      "passed": false,
+      "latencyMs": 25,
+      "text": "Lumen Projects helps small teams plan work in projects, track tasks and keep everyone aligned."
+    },
+    {
+      "id": "unknown:6",
+      "category": "unknown_refusal",
+      "passed": false,
+      "latencyMs": 22,
+      "text": "Use the Forgot password link on the sign-in page."
+    },
+    {
+      "id": "context:team-page",
+      "category": "context",
+      "passed": false,
+      "latencyMs": 27,
+      "text": "I don't have verified information about that in Lumen Projects's documentation yet. Would you like me to connect you with the support team?"
+    }
+  ]
+}

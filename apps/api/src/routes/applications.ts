@@ -23,6 +23,7 @@ import { AppError, agentConfigSchema, applicationInputSchema, brand, newId } fro
 import { requireAgent, requireApp, requireOrg, requireUser } from "../lib/guards";
 import { parse } from "../lib/http";
 import type { Ctx } from "../services/context";
+import { deleteApplication } from "../services/purge";
 
 function publicEnv(e: typeof environments.$inferSelect) {
   return { id: e.id, kind: e.kind, publishableKey: e.publishableKey, secretKeyPrefix: e.secretKeyPrefix, allowedOrigins: e.allowedOrigins, rotatedAt: e.rotatedAt, createdAt: e.createdAt };
@@ -93,7 +94,7 @@ export async function applicationRoutes(app: FastifyInstance, ctx: Ctx) {
   app.delete("/v1/applications/:appId", async (req) => {
     const user = await requireUser(ctx, req);
     const { app: application } = await requireApp(ctx, req, user, (req.params as { appId: string }).appId, "admin");
-    await ctx.db.delete(applications).where(eq(applications.id, application.id));
+    await deleteApplication(ctx.db, application.id);
     await ctx.audit.log({ orgId: application.orgId, actorType: "user", actorId: user.id, action: "application.deleted", targetId: application.id });
     return { ok: true };
   });

@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { PAID_PLANS, PLANS, type PlanId, StripeClient, formatPrice, getPlan, overageSpendCents, planList } from "@ablavo/billing";
-import { and, billingEvents, desc, eq, organizations, sql, subscriptions } from "@ablavo/database";
+import { and, billingEvents, desc, eq, isNotNull, ne, organizations, sql, subscriptions } from "@ablavo/database";
 import { AppError } from "@ablavo/shared";
 import { requireOrg, requireUser } from "../lib/guards";
 import { parse } from "../lib/http";
@@ -137,35 +137,66 @@ export async function billingRoutes(app: FastifyInstance, ctx: Ctx) {
     }
     // The Stripe account may serve other products too: ignore (and never store) events that are not ours.
     if (!orgId) return reply.send({ received: true, ignored: true });
-    const inserted = await ctx.db.insert(billingEvents).values({ id: event.id, orgId, type: event.type, payload: event as unknown as Record<string, unknown> }).onConflictDoNothing().returning();
-    if (!inserted.length) return reply.send({ received: true, duplicate: true });
+    // Recording the event and applying it commit together: if applying fails, Stripe's retry processes it again.
+    const duplicate = await ctx.db.transaction(async (tx) => {
+      const inserted = await tx.insert(billingEvents).values({ id: event.id, orgId, type: event.type, payload: event as unknown as Record<string, unknown> }).onConflictDoNothing().returning();
+      if (!inserted.length) return true;
+      await applyStripeEvent(tx as unknown as Ctx["db"], orgId, event, meta);
+      return false;
+    });
+    if (duplicate) return reply.send({ received: true, duplicate: true });
+    await ctx.audit.log({ orgId, actorType: "system", action: `billing.${event.type}`, metadata: { eventId: event.id } });
+    return reply.send({ received: true });
+  });
+}
 
-    if (event.type === "checkout.session.completed") {
-      await ctx.db.update(subscriptions).set({ stripeCustomerId: String(obj.customer), stripeSubscriptionId: String(obj.subscription), updatedAt: new Date() }).where(eq(subscriptions.orgId, orgId));
+type StripeEvent = { id: string; type: string; created?: number; data: { object: Record<string, unknown> } };
+
+/** Stripe does not guarantee delivery order, so a subscription snapshot older than one already applied is skipped. */
+async function isStale(db: Ctx["db"], orgId: string, event: StripeEvent) {
+  if (!event.created) return false;
+  const result: unknown = await db.execute(sql`
+    SELECT max((payload->>'created')::bigint) AS latest FROM billing_events
+    WHERE org_id = ${orgId} AND id <> ${event.id} AND type LIKE 'customer.subscription.%'`);
+  const rows = ((result as { rows?: unknown[] }).rows ?? result) as { latest: string | number | null }[];
+  return Number(rows[0]?.latest ?? 0) > event.created;
+}
+
+async function applyStripeEvent(db: Ctx["db"], orgId: string, event: StripeEvent, meta: Record<string, string>) {
+    const obj = event.data.object;
+  if (event.type === "checkout.session.completed") {
+      await db.update(subscriptions).set({ stripeCustomerId: String(obj.customer), stripeSubscriptionId: String(obj.subscription), updatedAt: new Date() }).where(eq(subscriptions.orgId, orgId));
     } else if (event.type.startsWith("customer.subscription.")) {
+      if (await isStale(db, orgId, event)) return;
       const items = (obj.items as { data?: { price?: { lookup_key?: string | null } }[] } | undefined)?.data ?? [];
       const keys = items.map((i) => i.price?.lookup_key);
       const plan = keys.map((k) => StripeClient.planForLookupKey(k)).find(Boolean) ?? (meta.plan as PlanId | undefined) ?? null;
       const interval = keys.map((k) => StripeClient.intervalForLookupKey(k)).find(Boolean) ?? null;
       const deleted = event.type === "customer.subscription.deleted";
-      await ctx.db
+      await db
         .update(subscriptions)
         .set({
           ...(plan && !deleted ? { plan } : {}),
           ...(deleted ? { plan: "free", billingInterval: null } : interval ? { billingInterval: interval } : {}),
           status: deleted ? "active" : String(obj.status ?? "active"),
           stripeSubscriptionId: deleted ? null : String(obj.id),
-          currentPeriodEnd: obj.current_period_end ? new Date(Number(obj.current_period_end) * 1000) : null,
+          // Newer Stripe API versions report the period on the item rather than the subscription.
+          currentPeriodEnd: periodEnd(obj),
           cancelAtPeriodEnd: deleted ? false : Boolean(obj.cancel_at_period_end),
           updatedAt: new Date(),
         })
         .where(eq(subscriptions.orgId, orgId));
     } else if (event.type === "invoice.payment_failed") {
-      await ctx.db.update(subscriptions).set({ status: "past_due", updatedAt: new Date() }).where(eq(subscriptions.orgId, orgId));
+      // Only a live subscription changes state: a late invoice must not revive a canceled one.
+      await db.update(subscriptions).set({ status: "past_due", updatedAt: new Date() }).where(and(eq(subscriptions.orgId, orgId), isNotNull(subscriptions.stripeSubscriptionId), ne(subscriptions.status, "canceled")));
     } else if (event.type === "invoice.paid") {
-      await ctx.db.update(subscriptions).set({ status: "active", updatedAt: new Date() }).where(eq(subscriptions.orgId, orgId));
+      await db.update(subscriptions).set({ status: "active", updatedAt: new Date() }).where(and(eq(subscriptions.orgId, orgId), isNotNull(subscriptions.stripeSubscriptionId), eq(subscriptions.status, "past_due")));
     }
-    await ctx.audit.log({ orgId, actorType: "system", action: `billing.${event.type}`, metadata: { eventId: event.id } });
-    return reply.send({ received: true });
-  });
 }
+
+function periodEnd(obj: Record<string, unknown>): Date | null {
+  const item = (obj.items as { data?: { current_period_end?: unknown }[] } | undefined)?.data?.[0];
+  const raw = obj.current_period_end ?? item?.current_period_end;
+  return raw ? new Date(Number(raw) * 1000) : null;
+}
+

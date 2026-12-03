@@ -50,6 +50,10 @@ class PostgresQueue implements JobQueue {
     if (this.running) return;
     this.running = true;
     try {
+      // A job left "running" by a crashed or redeployed process is picked up again.
+      await this.ctx.db.execute(sql`
+        UPDATE jobs SET status = CASE WHEN attempts >= ${MAX_ATTEMPTS} THEN 'failed' ELSE 'queued' END, last_error = 'Worker stopped before finishing', updated_at = now()
+        WHERE status = 'running' AND updated_at < now() - interval '15 minutes'`);
       for (let i = 0; i < 5; i++) {
         const claimed = await this.ctx.db.execute(sql`
           UPDATE jobs SET status = 'running', attempts = attempts + 1, updated_at = now()

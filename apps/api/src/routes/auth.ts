@@ -6,10 +6,11 @@ import { and, authSessions, emailTokens, eq, gte, isNull, organizationMembers, o
 import { AppError, ROLE_INFO, type OrgRole, brand, newId } from "@ablavo/shared";
 import { SESSION_COOKIE, currentUser, requireUser } from "../lib/guards";
 import { parse } from "../lib/http";
+import { consumeSecondFactor } from "../services/mfa";
 import type { Ctx } from "../services/context";
 
 const signupSchema = z.object({ name: z.string().min(1).max(120), email: z.string().email().max(200), password: z.string() });
-const loginSchema = z.object({ email: z.string().email(), password: z.string().min(1) });
+const loginSchema = z.object({ email: z.string().email(), password: z.string().min(1), code: z.string().max(40).optional() });
 
 export async function startSession(ctx: Ctx, reply: FastifyReply, userId: string, req: { ip: string; headers: Record<string, unknown> }) {
   const { token, hash } = issueToken("ses_", 40);
@@ -37,8 +38,7 @@ export async function authRoutes(app: FastifyInstance, ctx: Ctx) {
     const [exists] = await ctx.db.select({ id: users.id }).from(users).where(eq(users.email, email));
     if (exists) throw new AppError("conflict", "An account with this email already exists");
     const id = newId("usr");
-    const platformRole = ctx.config.superadminEmails.includes(email) ? "superadmin" : null;
-    await ctx.db.insert(users).values({ id, email, name: body.name.trim(), passwordHash: await hashPassword(body.password), platformRole });
+    await ctx.db.insert(users).values({ id, email, name: body.name.trim(), passwordHash: await hashPassword(body.password) });
     const devVerificationUrl = await sendVerification(ctx, { id, email });
     await startSession(ctx, reply, id, req);
     await ctx.audit.log({ orgId: null, actorType: "user", actorId: id, action: "user.signup", ip: req.ip });
@@ -49,6 +49,11 @@ export async function authRoutes(app: FastifyInstance, ctx: Ctx) {
     const body = parse(loginSchema, req.body);
     const [user] = await ctx.db.select().from(users).where(eq(users.email, body.email.toLowerCase().trim()));
     if (!user || !(await verifyPassword(body.password, user.passwordHash))) throw new AppError("unauthenticated", "Incorrect email or password");
+    // Checked only after the password, so this never tells a stranger whether an account uses two-factor.
+    if (user.totpEnabledAt) {
+      if (!body.code) throw new AppError("mfa_required", "Enter the code from your authenticator app, or a recovery code");
+      if (!(await consumeSecondFactor(ctx, user, body.code))) throw new AppError("unauthenticated", "That code is incorrect or has already been used");
+    }
     await startSession(ctx, reply, user.id, req);
     await ctx.audit.log({ orgId: null, actorType: "user", actorId: user.id, action: "user.login", ip: req.ip });
     return { user: { id: user.id, email: user.email, name: user.name, emailVerified: Boolean(user.emailVerifiedAt) } };
@@ -84,7 +89,9 @@ export async function authRoutes(app: FastifyInstance, ctx: Ctx) {
       .where(and(eq(emailTokens.tokenHash, sha256(token)), eq(emailTokens.purpose, "verify_email"), isNull(emailTokens.usedAt), gte(emailTokens.expiresAt, new Date())));
     if (!row) throw new AppError("bad_request", "This verification link is invalid or has expired");
     await ctx.db.update(emailTokens).set({ usedAt: new Date() }).where(eq(emailTokens.id, row.id));
-    await ctx.db.update(users).set({ emailVerifiedAt: new Date() }).where(eq(users.id, row.userId));
+    const [verified] = await ctx.db.update(users).set({ emailVerifiedAt: new Date() }).where(eq(users.id, row.userId)).returning();
+    // Platform-admin rights are granted only once ownership of a configured address is proven.
+    if (verified && ctx.config.superadminEmails.includes(verified.email)) await ctx.db.update(users).set({ platformRole: "superadmin" }).where(eq(users.id, verified.id));
     await ctx.audit.log({ orgId: null, actorType: "user", actorId: row.userId, action: "user.email_verified" });
     return { ok: true };
   });

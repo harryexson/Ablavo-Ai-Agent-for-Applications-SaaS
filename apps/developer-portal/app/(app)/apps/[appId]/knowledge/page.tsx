@@ -215,6 +215,8 @@ export default function KnowledgePage() {
         </Card>
       </div>
 
+      <Coverage appId={appId} />
+
       <Playground appId={appId} />
     </div>
   );
@@ -287,6 +289,62 @@ function SourcePanel({ id, onChanged }: { id: string; onChanged: () => void }) {
         </>
       )}
     </div>
+  );
+}
+
+function Coverage({ appId }: { appId: string }) {
+  const report = useApi<{
+    hasManifest: boolean;
+    manifestStatus: string | null;
+    summary: { total: number; mentioned: number };
+    items: { kind: string; id: string; label: string; mentioned: boolean }[];
+    unknownTargets: { source: string; step: string; uiTarget: string }[];
+  }>(`/v1/applications/${appId}/knowledge/coverage`);
+  const d = report.data;
+  const gaps = d?.items.filter((i) => !i.mentioned) ?? [];
+  return (
+    <Card>
+      <CardHeader
+        title="Documentation coverage"
+        description="Checks whether your documentation mentions each item in the app map and each action by name. A mention doesn't prove it's explained well."
+        action={
+          <Button size="sm" variant="secondary" loading={report.loading} onClick={() => void report.reload()}>
+            Refresh
+          </Button>
+        }
+      />
+      <div className="flex flex-col gap-3 p-5">
+        {report.error && <Alert tone="err">{report.error.message}</Alert>}
+        {!d && !report.error && <p className="text-sm text-ink-3">Loading…</p>}
+        {d && !d.hasManifest && <Alert tone="warn">Add an app map to check your pages and controls. Only actions are checked without one.</Alert>}
+        {d && d.summary.total === 0 && <p className="text-sm text-ink-3">Nothing to check yet.</p>}
+        {d && d.summary.total > 0 && (
+          <p className="text-sm text-ink">
+            <b>
+              {d.summary.mentioned} of {d.summary.total}
+            </b>{" "}
+            items are mentioned{d.manifestStatus === "draft" ? " (checked against your draft app map)" : ""}.
+          </p>
+        )}
+        {gaps.length > 0 && (
+          <ul className="flex flex-wrap gap-2" aria-label="Not mentioned in documentation">
+            {gaps.map((g) => (
+              <li key={`${g.kind}-${g.id}`}>
+                <Badge tone="warn">
+                  {g.kind}: {g.label}
+                </Badge>
+              </li>
+            ))}
+          </ul>
+        )}
+        {d && d.unknownTargets.length > 0 && (
+          <Alert tone="warn">
+            These guide steps point at controls that aren&apos;t in the app map, so they can&apos;t be highlighted:{" "}
+            {d.unknownTargets.map((t) => `${t.source} › ${t.step} (${t.uiTarget})`).join("; ")}
+          </Alert>
+        )}
+      </div>
+    </Card>
   );
 }
 

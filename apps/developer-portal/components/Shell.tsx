@@ -6,7 +6,7 @@ import { api, useApi } from "@/lib/api";
 import { useSession } from "@/lib/session";
 
 const product = process.env.NEXT_PUBLIC_PRODUCT_NAME ?? "Ablavo";
-const docsUrl = `${process.env.NEXT_PUBLIC_MARKETING_URL ?? ""}/developers`;
+const docsUrl = `${process.env.NEXT_PUBLIC_MARKETING_URL ?? ""}/docs`;
 
 interface AppRow {
   id: string;
@@ -92,7 +92,7 @@ export function Shell({ children }: { children: ReactNode }) {
   }, [loading, me, pathname, router]);
 
   if (loading || !me || !me.user.emailVerified) return <div className="grid min-h-screen place-items-center text-sm text-ink-3">Loading…</div>;
-  if (!me.organizations.length) return <CreateOrganization />;
+  if (!me.organizations.length && !(me.user.platformRole === "superadmin" && pathname.startsWith("/operator"))) return <CreateOrganization />;
 
   const appMatch = pathname.match(/^\/apps\/(app_[a-z0-9]+)/);
   const sidebar = (
@@ -135,6 +135,11 @@ export function Shell({ children }: { children: ReactNode }) {
       <NavLink href="/console/settings" active={pathname.startsWith("/settings")}>
         Settings
       </NavLink>
+      {me.user.platformRole === "superadmin" && (
+        <NavLink href="/console/operator" active={pathname.startsWith("/operator")}>
+          Operator
+        </NavLink>
+      )}
       <NavLink href={docsUrl} active={false}>
         Documentation ↗
       </NavLink>

@@ -243,7 +243,7 @@ export function mountWidget(options: WidgetOptions): WidgetController {
       confirmBtn.remove();
       cancelBtn.remove();
       status.className = `status ${r.status === "succeeded" ? "ok" : "err"}`;
-      status.textContent = r.status === "succeeded" ? `✓ ${t.done}` : r.status === "cancelled" ? t.cancelled : `${t.failed}${r.error ? `: ${r.error}` : ""}`;
+      status.textContent = r.status === "succeeded" ? `✓ ${t.done}` : r.status === "cancelled" ? t.cancelled : r.status === "unknown" ? t.unknownOutcome : `${t.failed}${r.error ? `: ${r.error}` : ""}`;
     };
     if (d.result) {
       showResult(d.result);

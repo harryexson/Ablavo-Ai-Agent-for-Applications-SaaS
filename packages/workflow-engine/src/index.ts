@@ -21,7 +21,7 @@ export function hasAll(have: string[], need: string[]): boolean {
 
 export type ProgressSignal =
   | { type: "manual"; stepId: string }
-  | { type: "event"; event: string }
+  | { type: "event"; event: string; fromServer?: boolean }
   | { type: "action"; actionKey: string }
   | { type: "route"; route: string };
 
@@ -31,7 +31,7 @@ export function signalCompletes(criteria: CompletionCriteria, signal: ProgressSi
     case "manual":
       return signal.type === "manual" && signal.stepId === stepId;
     case "event":
-      return signal.type === "event" && signal.event === criteria.event;
+      return signal.type === "event" && signal.event === criteria.event && (!criteria.serverOnly || signal.fromServer === true);
     case "action":
       return signal.type === "action" && signal.actionKey === criteria.actionKey;
     case "route":

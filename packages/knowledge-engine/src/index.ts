@@ -3,6 +3,7 @@ export * from "./chunk";
 export * from "./sanitize";
 export * from "./fetch";
 export * from "./discovery";
+export * from "./coverage";
 
 export interface RankedHit {
   id: string;

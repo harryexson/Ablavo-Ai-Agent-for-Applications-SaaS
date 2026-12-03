@@ -9,6 +9,7 @@ const NAV = [
   ["/#how-it-works", "How it works"],
   ["/pricing", "Pricing"],
   ["/developers", "Developers"],
+  ["/docs", "Docs"],
   ["/security", "Security"],
 ] as const;
 

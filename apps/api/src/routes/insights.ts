@@ -228,6 +228,37 @@ export async function insightRoutes(app: FastifyInstance, ctx: Ctx) {
     return { ok: true };
   });
 
+  /** AI usage and cost per customer for one month, from stored messages. Message retention limits how far back this goes. */
+  app.get("/v1/admin/costs", async (req) => {
+    await requireAdmin(req);
+    const requested = (req.query as { period?: string }).period;
+    const period = requested && /^d{4}-(0[1-9]|1[0-2])$/.test(requested) ? requested : currentPeriod();
+    const usage = rows<{ org_id: string; name: string; plan: string | null; provider: string | null; model: string | null; messages: number; tokens_in: number; tokens_out: number; cost: number | string }>(
+      await ctx.db.execute(sql`
+        SELECT m.org_id, o.name, s.plan, m.provider, m.model, count(*)::int AS messages,
+               coalesce(sum(m.input_tokens),0)::int AS tokens_in, coalesce(sum(m.output_tokens),0)::int AS tokens_out, coalesce(sum(m.cost_micros),0)::bigint AS cost
+        FROM messages m JOIN organizations o ON o.id = m.org_id LEFT JOIN subscriptions s ON s.org_id = m.org_id
+        WHERE m.role = 'assistant' AND to_char(m.created_at AT TIME ZONE 'UTC', 'YYYY-MM') = ${period}
+        GROUP BY 1, 2, 3, 4, 5`),
+    );
+    const unpriced = new Set<string>();
+    const byOrg = new Map<string, { orgId: string; name: string; plan: string | null; messages: number; inputTokens: number; outputTokens: number; aiCostMicros: number | null; listPriceCents: number | null }>();
+    for (const u of usage) {
+      const row = byOrg.get(u.org_id) ?? { orgId: u.org_id, name: u.name, plan: u.plan, messages: 0, inputTokens: 0, outputTokens: 0, aiCostMicros: 0, listPriceCents: getPlan(u.plan).pricing?.monthlyCents ?? null };
+      row.messages += Number(u.messages);
+      row.inputTokens += Number(u.tokens_in);
+      row.outputTokens += Number(u.tokens_out);
+      if (ctx.gateway.hasPrice(u.provider ?? "local", u.model ?? "")) {
+        if (row.aiCostMicros !== null) row.aiCostMicros += Number(u.cost);
+      } else {
+        row.aiCostMicros = null; // never report a partial or zero cost as if it were known
+        unpriced.add(u.model ?? "unknown model");
+      }
+      byOrg.set(u.org_id, row);
+    }
+    return { period, pricingConfigured: ctx.gateway.pricingConfigured, unpricedModels: [...unpriced], data: [...byOrg.values()].sort((a, b) => b.messages - a.messages) };
+  });
+
   app.get("/v1/admin/revenue", async (req) => {
     await requireAdmin(req);
     const mix = await ctx.db.select({ plan: subscriptions.plan, n: count() }).from(subscriptions).where(eq(subscriptions.status, "active")).groupBy(subscriptions.plan);

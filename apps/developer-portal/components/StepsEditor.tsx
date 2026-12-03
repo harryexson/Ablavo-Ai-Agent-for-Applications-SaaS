@@ -10,8 +10,9 @@ export interface EditableStep {
   uiTarget?: string;
   route?: string;
   expectEvent?: string;
+  serverOnly?: boolean;
   prerequisites?: string[];
-  completion?: { type: "manual" } | { type: "event"; event: string } | { type: "action"; actionKey: string } | { type: "route"; route: string };
+  completion?: { type: "manual" } | { type: "event"; event: string; serverOnly?: boolean } | { type: "action"; actionKey: string } | { type: "route"; route: string };
   conditions?: { roles?: string[]; permissions?: string[] };
 }
 
@@ -75,7 +76,7 @@ export function StepsEditor({ steps, onChange, kind, elements, actionKeys }: { s
                     <option value="action">An action succeeds</option>
                     <option value="route">User visits a page</option>
                   </Select>
-                  {s.completion?.type === "event" && <Input aria-label="Event name" placeholder="project.created" value={s.completion.event} onChange={(e) => update(i, { completion: { type: "event", event: e.target.value } })} />}
+                  {s.completion?.type === "event" && <Input aria-label="Event name" placeholder="project.created" value={s.completion.event} onChange={(e) => update(i, { completion: { ...(s.completion?.type === "event" ? s.completion : {}), type: "event", event: e.target.value } })} />}
                   {s.completion?.type === "route" && <Input aria-label="Route" placeholder="/projects" value={s.completion.route} onChange={(e) => update(i, { completion: { type: "route", route: e.target.value } })} />}
                   {s.completion?.type === "action" && (
                     <Select aria-label="Action" value={s.completion.actionKey} onChange={(e) => update(i, { completion: { type: "action", actionKey: e.target.value } })}>
@@ -85,10 +86,14 @@ export function StepsEditor({ steps, onChange, kind, elements, actionKeys }: { s
                     </Select>
                   )}
                 </div>
+                {s.completion?.type === "event" && (
+                  <Toggle label="Only from your server" description="A user can't complete this step from the browser" checked={s.completion.serverOnly === true} onChange={(v) => s.completion?.type === "event" && update(i, { completion: { ...s.completion, serverOnly: v } })} />
+                )}
               </Field>
             ) : (
               <Field label="Wait for app event (hands-on)" hint="Learn-by-doing: the step only completes when your app reports it">
                 <Input placeholder="project.created" value={s.expectEvent ?? ""} onChange={(e) => update(i, { expectEvent: e.target.value || undefined })} />
+                {s.expectEvent && <Toggle label="Only from your server" description="A user can't complete this step from the browser" checked={s.serverOnly === true} onChange={(v) => update(i, { serverOnly: v })} />}
               </Field>
             )}
             {kind === "onboarding" && (
