@@ -548,6 +548,24 @@ External blockers: AI-01, EXT-01, EXT-02, OPS-03 accounts, SDK publication and d
 - **Test results:** No automated test
 - **Remaining blockers:** None recorded
 
+## Per-module audit documents
+
+Added for the consolidated brief (section 62). Modules with no code are documented as MISSING with the reason they were not built unverified on this machine.
+
+- [REQUIREMENTS_TRACEABILITY_MATRIX.md](REQUIREMENTS_TRACEABILITY_MATRIX.md) — every brief section mapped to evidence
+- [ACTION_ENGINE_AUDIT.md](ACTION_ENGINE_AUDIT.md) — PARTIAL, strong core
+- [WORKFLOW_ENGINE_AUDIT.md](WORKFLOW_ENGINE_AUDIT.md) — PARTIAL
+- [APPLICATION_DISCOVERY_AUDIT.md](APPLICATION_DISCOVERY_AUDIT.md) — PARTIAL
+- [IMPLEMENTATION_ENGINE_AUDIT.md](IMPLEMENTATION_ENGINE_AUDIT.md) — MISSING as a distinct engine
+- [TRAINING_ENGINE_AUDIT.md](TRAINING_ENGINE_AUDIT.md) — PARTIAL
+- [VOICE_AI_AUDIT.md](VOICE_AI_AUDIT.md) — PARTIAL (browser only)
+- [INTEGRATIONS_AUDIT.md](INTEGRATIONS_AUDIT.md) — PARTIAL/MISSING
+- [VIDEO_DOCUMENTATION_AUDIT.md](VIDEO_DOCUMENTATION_AUDIT.md) — MISSING
+- [BROWSER_EXTENSION_AUDIT.md](BROWSER_EXTENSION_AUDIT.md) — MISSING
+- [VIDEO_PROCESSING_AUDIT.md](VIDEO_PROCESSING_AUDIT.md) — MISSING
+- [PRIVACY_REDACTION_AUDIT.md](PRIVACY_REDACTION_AUDIT.md) — MISSING
+- Agent/API/onboarding under existing names: [AI_AGENT_AUDIT.md](AI_AGENT_AUDIT.md), [API_AND_SDK_AUDIT.md](API_AND_SDK_AUDIT.md), [ONBOARDING_ENGINE_AUDIT.md](ONBOARDING_ENGINE_AUDIT.md)
+
 ## Test results
 
 See [TEST_RESULTS.md](TEST_RESULTS.md).
