@@ -36,6 +36,15 @@ export class ModelGateway {
     return Math.round((inputTokens * price.input + outputTokens * price.output) / 1_000_000);
   }
 
+  /** Whether cost can be computed for this model. The built-in engine is free by definition. */
+  hasPrice(provider: string, model: string): boolean {
+    return provider === "local" || Boolean(this.pricing[model]);
+  }
+
+  get pricingConfigured(): boolean {
+    return Object.keys(this.pricing).length > 0;
+  }
+
   healthReport(): ProviderHealth[] {
     return [...this.health.values()];
   }

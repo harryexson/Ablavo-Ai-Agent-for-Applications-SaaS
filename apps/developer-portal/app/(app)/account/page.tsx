@@ -32,6 +32,119 @@ function useForm() {
   return { msg, setMsg, busy, run };
 }
 
+function TwoFactor() {
+  const account = useApi<{ mfaEnabled: boolean; recoveryCodesLeft: number }>("/v1/account");
+  const [setup, setSetup] = useState<{ secret: string; uri: string } | null>(null);
+  const [codes, setCodes] = useState<string[] | null>(null);
+  const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const submit = (fn: (f: FormData) => Promise<void>) => async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const data = new FormData(form);
+    setBusy(true);
+    setMsg(null);
+    try {
+      await fn(data);
+      form.reset();
+    } catch (err) {
+      setMsg({ tone: "err", text: (err as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const on = account.data?.mfaEnabled;
+
+  return (
+    <Card>
+      <CardHeader
+        title="Two-factor sign-in"
+        description="Ask for a code from an authenticator app each time you sign in."
+        action={account.data && <Badge tone={on ? "ok" : "neutral"}>{on ? "On" : "Off"}</Badge>}
+      />
+      <div className="flex flex-col gap-4 p-5">
+        {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
+        {account.error && <Alert tone="err">{account.error.message}</Alert>}
+        {codes && (
+          <Alert tone="warn">
+            <p className="font-semibold">Save these recovery codes now. They won&apos;t be shown again, and each works once.</p>
+            <ul className="mt-2 grid gap-1 font-mono text-[13px] sm:grid-cols-2">
+              {codes.map((c) => (
+                <li key={c}>{c}</li>
+              ))}
+            </ul>
+          </Alert>
+        )}
+        {account.data && !on && !setup && (
+          <form
+            className="flex flex-col gap-3"
+            onSubmit={submit(async (f) => {
+              setSetup(await api<{ secret: string; uri: string }>("/v1/account/mfa/setup", { body: { password: f.get("password") } }));
+            })}
+          >
+            <Field label="Confirm with your password" htmlFor="mfa-pw">
+              <Input id="mfa-pw" name="password" type="password" autoComplete="current-password" required />
+            </Field>
+            <div>
+              <Button type="submit" variant="secondary" loading={busy}>
+                Set up two-factor
+              </Button>
+            </div>
+          </form>
+        )}
+        {setup && !on && (
+          <form
+            className="flex flex-col gap-3"
+            onSubmit={submit(async (f) => {
+              const r = await api<{ recoveryCodes: string[] }>("/v1/account/mfa/enable", { body: { code: f.get("code") } });
+              setCodes(r.recoveryCodes);
+              setSetup(null);
+              await account.reload();
+            })}
+          >
+            <p className="text-sm text-ink-2">
+              In your authenticator app, add an account and enter this key, or <a className="font-semibold text-brand" href={setup.uri}>open it in an app on this device</a>.
+            </p>
+            <code className="break-all rounded-lg bg-muted px-3 py-2 text-sm">{setup.secret}</code>
+            <Field label="Code from the app" htmlFor="mfa-code">
+              <Input id="mfa-code" name="code" inputMode="numeric" autoComplete="one-time-code" required />
+            </Field>
+            <div>
+              <Button type="submit" loading={busy}>
+                Turn on
+              </Button>
+            </div>
+          </form>
+        )}
+        {on && (
+          <form
+            className="flex flex-col gap-3"
+            onSubmit={submit(async (f) => {
+              await api("/v1/account/mfa/disable", { body: { password: f.get("password"), code: f.get("code") } });
+              setCodes(null);
+              setMsg({ tone: "ok", text: "Two-factor sign-in is off." });
+              await account.reload();
+            })}
+          >
+            <p className="text-sm text-ink-3">Recovery codes left: {account.data?.recoveryCodesLeft}</p>
+            <Field label="Password" htmlFor="mfa-off-pw">
+              <Input id="mfa-off-pw" name="password" type="password" autoComplete="current-password" required />
+            </Field>
+            <Field label="Authentication or recovery code" htmlFor="mfa-off-code">
+              <Input id="mfa-off-code" name="code" autoComplete="one-time-code" required />
+            </Field>
+            <div>
+              <Button type="submit" variant="danger" loading={busy}>
+                Turn off two-factor
+              </Button>
+            </div>
+          </form>
+        )}
+      </div>
+    </Card>
+  );
+}
+
 export default function AccountPage() {
   const { me, refresh } = useSession();
   const sessions = useApi<{ data: SessionRow[] }>("/v1/account/sessions");
@@ -159,6 +272,8 @@ export default function AccountPage() {
             </div>
           </form>
         </Card>
+
+        <TwoFactor />
 
         <Card>
           <CardHeader title="Active sessions" />

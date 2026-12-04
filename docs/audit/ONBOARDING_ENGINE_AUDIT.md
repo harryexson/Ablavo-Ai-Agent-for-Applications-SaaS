@@ -1,0 +1,3 @@
+# Onboarding engine audit
+
+The consolidated brief (section 20) lists this file as `ONBOARDING_ENGINE_AUDIT.md`. Onboarding was audited together with training in [ONBOARDING_TRAINING_AUDIT.md](ONBOARDING_TRAINING_AUDIT.md); the interactive training modes have their own file at [TRAINING_ENGINE_AUDIT.md](TRAINING_ENGINE_AUDIT.md), and implementation assistance at [IMPLEMENTATION_ENGINE_AUDIT.md](IMPLEMENTATION_ENGINE_AUDIT.md). Code: `packages/onboarding-engine/src/index.ts`; tests: `engines.test.ts`, `platform.test.ts`. Core onboarding (role-aware plans, prerequisites, progress persistence, real completion) is VERIFIED; trusted-only completion is PARTIAL (ONB-01).

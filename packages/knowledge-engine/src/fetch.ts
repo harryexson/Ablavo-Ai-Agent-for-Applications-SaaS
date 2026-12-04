@@ -1,17 +1,84 @@
+import type { LookupAddress } from "node:dns";
 import { lookup } from "node:dns/promises";
 import net from "node:net";
+import { Agent, fetch as undiciFetch } from "undici";
 
-/** Blocks requests to loopback, private, link-local and metadata ranges (SSRF protection). */
+/**
+ * SSRF protection. IPv4 is a deny list of every non-public range. IPv6 is an allow list: only global
+ * unicast (2000::/3) is reachable, which also rejects IPv4-mapped addresses (including their hex
+ * spelling), NAT64, unique-local, link-local and multicast addresses.
+ */
+const blocked4 = new net.BlockList();
+for (const [address, prefix] of [
+  ["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16], ["172.16.0.0", 12],
+  ["192.0.0.0", 24], ["192.0.2.0", 24], ["192.88.99.0", 24], ["192.168.0.0", 16], ["198.18.0.0", 15],
+  ["198.51.100.0", 24], ["203.0.113.0", 24], ["224.0.0.0", 4], ["240.0.0.0", 4],
+] as const) blocked4.addSubnet(address, prefix, "ipv4");
+
+const global6 = new net.BlockList();
+global6.addSubnet("2000::", 3, "ipv6");
+const reserved6 = new net.BlockList();
+// Teredo, documentation and 6to4 ranges can embed private IPv4 destinations.
+for (const [address, prefix] of [["2001::", 32], ["2001:db8::", 32], ["2002::", 16]] as const) reserved6.addSubnet(address, prefix, "ipv6");
+
 export function isPrivateAddress(ip: string): boolean {
-  if (net.isIPv4(ip)) {
-    const [a, b] = ip.split(".").map(Number) as [number, number];
-    return (
-      a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224
-    );
+  if (net.isIPv4(ip)) return blocked4.check(ip, "ipv4");
+  if (!net.isIPv6(ip) || ip.includes("%")) return true; // unparseable or zoned addresses are never safe
+  return !global6.check(ip, "ipv6") || reserved6.check(ip, "ipv6");
+}
+
+type LookupCallback = (err: Error | null, address: string | LookupAddress[], family?: number) => void;
+
+/** Resolver used at connect time, so the address that is checked is the address that is dialled. */
+export function publicLookup(hostname: string, options: { all?: boolean }, callback: LookupCallback) {
+  lookup(hostname, { all: true }).then(
+    (addresses) => {
+      if (!addresses.length || addresses.some((a) => isPrivateAddress(a.address))) return callback(new Error(`Refusing to connect to a private address for ${hostname}`), []);
+      if (options.all) return callback(null, addresses);
+      callback(null, addresses[0]!.address, addresses[0]!.family);
+    },
+    (err: Error) => callback(err, []),
+  );
+}
+
+let dispatcher: Agent | undefined;
+
+/**
+ * fetch() for customer-supplied URLs: validates the URL, applies the address check to the connection
+ * itself (closing the DNS-rebinding gap) and never follows redirects on its own.
+ */
+export const publicFetch: typeof fetch = async (input, init) => {
+  const raw = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+  await assertPublicUrl(raw);
+  dispatcher ??= new Agent({ connect: { lookup: publicLookup as never } });
+  const options = { ...(init as object), redirect: init?.redirect === "error" ? "error" : "manual", dispatcher };
+  return (await undiciFetch(raw, options as never)) as unknown as Response;
+};
+
+/** Reads at most `max` bytes and stops downloading as soon as the limit is exceeded. */
+export async function readCapped(res: Response, max: number): Promise<Uint8Array> {
+  if (Number(res.headers.get("content-length") ?? 0) > max) throw new Error(`Document exceeds ${max} bytes`);
+  if (!res.body) return new Uint8Array();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  const reader = res.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel().catch(() => undefined);
+      throw new Error(`Document exceeds ${max} bytes`);
+    }
+    parts.push(value);
   }
-  const v6 = ip.toLowerCase();
-  return v6 === "::1" || v6 === "::" || v6.startsWith("fc") || v6.startsWith("fd") || v6.startsWith("fe80") || v6.startsWith("::ffff:127.") || v6.startsWith("::ffff:10.") || v6.startsWith("::ffff:192.168.");
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.byteLength;
+  }
+  return out;
 }
 
 export interface FetchPolicy {
@@ -36,7 +103,7 @@ export async function assertPublicUrl(raw: string, policy: FetchPolicy = {}): Pr
 export async function safeFetch(raw: string, policy: FetchPolicy = {}): Promise<{ url: string; contentType: string; body: Uint8Array }> {
   let current = await assertPublicUrl(raw, policy);
   for (let hop = 0; hop < 4; hop++) {
-    const res = await fetch(current, {
+    const res = await (policy.allowPrivateNetworks ? fetch : publicFetch)(current, {
       redirect: "manual",
       headers: { "user-agent": policy.userAgent ?? "KnowledgeBot/1.0 (+authorized documentation sync)", accept: "text/html,text/markdown,text/plain,application/json,application/yaml,application/pdf;q=0.9,*/*;q=0.5" },
       signal: AbortSignal.timeout(policy.timeoutMs ?? 15_000),
@@ -47,8 +114,7 @@ export async function safeFetch(raw: string, policy: FetchPolicy = {}): Promise<
     }
     if (!res.ok) throw new Error(`Fetch ${current} failed with ${res.status}`);
     const max = policy.maxBytes ?? 5 * 1024 * 1024;
-    const buf = new Uint8Array(await res.arrayBuffer());
-    if (buf.byteLength > max) throw new Error(`Document exceeds ${max} bytes`);
+    const buf = await readCapped(res, max);
     return { url: current.toString(), contentType: res.headers.get("content-type") ?? "", body: buf };
   }
   throw new Error("Too many redirects");

@@ -27,6 +27,8 @@ import { assertPublicUrl } from "@ablavo/knowledge-engine";
 import { requireOrg, requireUser } from "../lib/guards";
 import { page, pageParams, parse } from "../lib/http";
 import type { Ctx } from "../services/context";
+import { deleteOrganization } from "../services/purge";
+import { hasLiveSubscription } from "../services/usage";
 import { WEBHOOK_EVENTS } from "../services/webhooks";
 
 const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "org";
@@ -147,6 +149,11 @@ export async function organizationRoutes(app: FastifyInstance, ctx: Ctx) {
     const [inv] = await ctx.db.select().from(invitations).where(and(eq(invitations.tokenHash, sha256(token)), isNull(invitations.acceptedAt), gte(invitations.expiresAt, new Date())));
     if (!inv) throw new AppError("bad_request", "Invitation is invalid or expired");
     if (inv.email !== user.email) throw new AppError("forbidden", `This invitation was sent to ${inv.email}`);
+    // Seats are re-checked on acceptance: several invitations can be outstanding at once.
+    const { plan } = await ctx.usage.plan(inv.orgId);
+    const current = await ctx.db.select({ id: organizationMembers.userId }).from(organizationMembers).where(eq(organizationMembers.orgId, inv.orgId));
+    const seat = checkCount(plan.limits.seats, current.length, "team members");
+    if (!seat.allowed && !current.some((m) => m.id === user.id)) throw new AppError("entitlement_exceeded", seat.reason!);
     await ctx.db.insert(organizationMembers).values({ orgId: inv.orgId, userId: user.id, role: inv.role }).onConflictDoNothing();
     await ctx.db.update(invitations).set({ acceptedAt: new Date() }).where(eq(invitations.id, inv.id));
     await ctx.audit.log({ orgId: inv.orgId, actorType: "user", actorId: user.id, action: "member.joined", metadata: { role: inv.role } });
@@ -159,6 +166,7 @@ export async function organizationRoutes(app: FastifyInstance, ctx: Ctx) {
     const me = await requireOrg(ctx, req, user, orgId, "admin");
     const { role } = parse(z.object({ role: z.enum(orgRoles) }), req.body);
     if (role === "owner" && me.role !== "owner") throw new AppError("forbidden", "Only owners can grant ownership");
+    if (me.role !== "owner" && (await isOwner(ctx, orgId, userId))) throw new AppError("forbidden", "Only owners can change another owner");
     await guardLastOwner(ctx, orgId, userId, role);
     await ctx.db.update(organizationMembers).set({ role }).where(and(eq(organizationMembers.orgId, orgId), eq(organizationMembers.userId, userId)));
     await ctx.audit.log({ orgId, actorType: "user", actorId: user.id, action: "member.role_changed", targetId: userId, metadata: { role } });
@@ -168,7 +176,10 @@ export async function organizationRoutes(app: FastifyInstance, ctx: Ctx) {
   app.delete("/v1/organizations/:orgId/members/:userId", async (req) => {
     const user = await requireUser(ctx, req);
     const { orgId, userId } = req.params as { orgId: string; userId: string };
-    if (userId !== user.id) await requireOrg(ctx, req, user, orgId, "admin");
+    if (userId !== user.id) {
+      const me = await requireOrg(ctx, req, user, orgId, "admin");
+      if (me.role !== "owner" && (await isOwner(ctx, orgId, userId))) throw new AppError("forbidden", "Only owners can remove another owner");
+    }
     await guardLastOwner(ctx, orgId, userId, null);
     await ctx.db.delete(organizationMembers).where(and(eq(organizationMembers.orgId, orgId), eq(organizationMembers.userId, userId)));
     await ctx.audit.log({ orgId, actorType: "user", actorId: user.id, action: "member.removed", targetId: userId });
@@ -242,8 +253,8 @@ export async function organizationRoutes(app: FastifyInstance, ctx: Ctx) {
     const [org] = await ctx.db.select().from(organizations).where(eq(organizations.id, orgId));
     if (confirm !== org?.slug) throw new AppError("bad_request", "Type the organization slug to confirm deletion");
     const sub = await ctx.usage.subscription(orgId);
-    if (sub?.stripeSubscriptionId && sub.status === "active") throw new AppError("conflict", "Cancel the subscription before deleting the organization");
-    await ctx.db.delete(organizations).where(eq(organizations.id, orgId)); // cascades to applications and everything below them
+    if (hasLiveSubscription(sub)) throw new AppError("conflict", "Cancel the subscription before deleting the organization");
+    await deleteOrganization(ctx.db, orgId);
     await ctx.audit.log({ orgId: null, actorType: "user", actorId: user.id, action: "organization.deleted", targetId: orgId });
     return { ok: true };
   });
@@ -277,6 +288,11 @@ export async function organizationRoutes(app: FastifyInstance, ctx: Ctx) {
     await ctx.db.delete(webhookEndpoints).where(and(eq(webhookEndpoints.id, id), eq(webhookEndpoints.orgId, orgId)));
     return { ok: true };
   });
+}
+
+async function isOwner(ctx: Ctx, orgId: string, userId: string) {
+  const [m] = await ctx.db.select({ role: organizationMembers.role }).from(organizationMembers).where(and(eq(organizationMembers.orgId, orgId), eq(organizationMembers.userId, userId)));
+  return m?.role === "owner";
 }
 
 async function guardLastOwner(ctx: Ctx, orgId: string, userId: string, newRole: string | null) {

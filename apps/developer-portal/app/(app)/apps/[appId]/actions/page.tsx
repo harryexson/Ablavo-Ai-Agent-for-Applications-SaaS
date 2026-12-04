@@ -134,7 +134,7 @@ app.post("/agent/actions", express.text({ type: "*/*" }), (req, res) => {
                 <code className="text-[12px]">{e.actionKey}</code>
               </Td>
               <Td>
-                <Badge tone={e.status === "succeeded" ? "ok" : ["failed", "rejected"].includes(e.status) ? "err" : "neutral"}>{e.status.replace("_", " ")}</Badge>
+                <Badge tone={e.status === "succeeded" ? "ok" : ["failed", "rejected", "unknown"].includes(e.status) ? "err" : "neutral"}>{e.status.replace("_", " ")}</Badge>
                 {e.error && <div className="mt-1 text-[12px] text-err">{e.error}</div>}
               </Td>
               <Td>{e.durationMs ? `${e.durationMs} ms` : "—"}</Td>

@@ -8,6 +8,7 @@ import {
   and,
   desc,
   eq,
+  knowledgeChunks,
   knowledgeDocuments,
   knowledgeSources,
   knowledgeSyncRuns,
@@ -16,7 +17,7 @@ import {
   trainingLessons,
 } from "@ablavo/database";
 import { validateSchema } from "@ablavo/action-engine";
-import { assertPublicUrl, detectFormat, discoverManifest } from "@ablavo/knowledge-engine";
+import { assertPublicUrl, coverageReport, detectFormat, discoverManifest } from "@ablavo/knowledge-engine";
 import { AppError, actionDefinitionSchema, manifestSchema, newId, onboardingPlanSchema, trainingLessonSchema } from "@ablavo/shared";
 import { requireApp, requireSecretKey, requireUser } from "../lib/guards";
 import { bearer, page, pageParams, parse } from "../lib/http";
@@ -149,6 +150,8 @@ export async function contentRoutes(app: FastifyInstance, ctx: Ctx) {
 
   /** Manual (portal), API (secret key) or webhook (source secret in `x-sync-secret`) triggered sync. */
   app.post("/v1/knowledge/sources/:sourceId/sync", { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (req) => {
+    // Refuse anonymous callers before looking anything up, so responses don't reveal which sources exist.
+    if (!req.headers["x-sync-secret"] && !bearer(req) && !req.cookies?.sid) throw new AppError("unauthenticated", "Sign in, or send a secret key or sync secret");
     const [source] = await ctx.db.select().from(knowledgeSources).where(eq(knowledgeSources.id, (req.params as { sourceId: string }).sourceId));
     if (!source) throw new AppError("not_found", "Knowledge source not found");
     const hook = req.headers["x-sync-secret"] as string | undefined;
@@ -179,6 +182,35 @@ export async function contentRoutes(app: FastifyInstance, ctx: Ctx) {
     const { app: application } = await requireApp(ctx, req, user, (req.params as { appId: string }).appId, "read");
     const { query, limit } = parse(z.object({ query: z.string().min(1).max(500), limit: z.number().int().min(1).max(20).default(6) }), req.body);
     return { data: await ctx.knowledge.retrieve({ orgId: application.orgId, appId: application.id }, query, limit) };
+  });
+
+  /** Which parts of the app map the indexed documentation mentions, and guide steps with undeclared targets. */
+  app.get("/v1/applications/:appId/knowledge/coverage", async (req) => {
+    const user = await requireUser(ctx, req);
+    const { app: application } = await requireApp(ctx, req, user, (req.params as { appId: string }).appId, "read");
+    const versions = await ctx.db.select().from(manifests).where(eq(manifests.appId, application.id)).orderBy(desc(manifests.version));
+    const row = versions.find((v) => v.status === "approved") ?? versions[0];
+    const passages = await ctx.db.select({ heading: knowledgeChunks.heading, content: knowledgeChunks.content }).from(knowledgeChunks).where(and(eq(knowledgeChunks.orgId, application.orgId), eq(knowledgeChunks.appId, application.id)));
+    const registered = await ctx.db.select().from(actions).where(eq(actions.appId, application.id));
+    const guides: { source: string; steps: { id: string; uiTarget?: string }[] }[] = [];
+    for (const p of await ctx.db.select().from(onboardingPlans).where(eq(onboardingPlans.appId, application.id))) {
+      const parsed = onboardingPlanSchema.safeParse(p.content);
+      if (parsed.success) guides.push({ source: parsed.data.name, steps: parsed.data.steps });
+    }
+    for (const l of await ctx.db.select().from(trainingLessons).where(eq(trainingLessons.appId, application.id))) {
+      const parsed = trainingLessonSchema.safeParse(l.content);
+      if (parsed.success) guides.push({ source: parsed.data.title, steps: parsed.data.steps });
+    }
+    return {
+      manifestStatus: row?.status ?? null,
+      ...coverageReport({
+        manifest: row ? manifestSchema.parse(row.content) : null,
+        actions: registered.map((a) => ({ key: a.key, name: String((a.definition as { name?: string }).name ?? a.key) })),
+        passages: passages.map((p) => `${p.heading ?? ""}
+${p.content}`),
+        guides,
+      }),
+    };
   });
 
   /* ----------------------------------------- Manifests ----------------------------------------- */

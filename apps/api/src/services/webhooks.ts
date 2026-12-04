@@ -36,6 +36,7 @@ export class WebhookService {
       headers: { "content-type": "application/json", "x-agent-signature": signPayload(this.ctx.box.decrypt(ep.secretEnc), body) },
       body,
       signal: AbortSignal.timeout(10_000),
+      redirect: "error", // a redirect could point the signed payload at an unvalidated address
     });
     if (!res.ok) throw new Error(`Webhook ${ep.url} responded ${res.status}`);
   }

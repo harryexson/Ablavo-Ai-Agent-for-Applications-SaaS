@@ -91,7 +91,8 @@ export type ActionDefinition = z.infer<typeof actionDefinitionSchema>;
 /* --------------------------------------- Onboarding ---------------------------------------- */
 export const completionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("manual") }),
-  z.object({ type: z.literal("event"), event: z.string().min(1) }),
+  /** serverOnly: only the host's server (secret key) can report it, so a user can't complete it from the browser. */
+  z.object({ type: z.literal("event"), event: z.string().min(1), serverOnly: z.boolean().optional() }),
   z.object({ type: z.literal("action"), actionKey: z.string().min(1) }),
   z.object({ type: z.literal("route"), route: z.string().min(1) }),
 ]);
@@ -124,6 +125,22 @@ export const onboardingPlanSchema = z.object({
   targetRoles: z.array(z.string()).default([]),
   allowRestart: z.boolean().default(true),
   steps: z.array(onboardingStepSchema).min(1),
+}).superRefine((plan, ctx) => {
+  const fail = (message: string) => ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["steps"], message });
+  const byId = new Map(plan.steps.map((s) => [s.id, s]));
+  if (byId.size !== plan.steps.length) return fail("Step ids must be unique");
+  for (const s of plan.steps) for (const p of s.prerequisites) if (!byId.has(p)) return fail(`Step "${s.id}" requires unknown step "${p}"`);
+  // A cycle would leave steps locked forever.
+  const state = new Map<string, "visiting" | "done">();
+  const cyclic = (id: string): boolean => {
+    if (state.get(id) === "done") return false;
+    if (state.get(id) === "visiting") return true;
+    state.set(id, "visiting");
+    const found = byId.get(id)!.prerequisites.some(cyclic);
+    state.set(id, "done");
+    return found;
+  };
+  if (plan.steps.some((s) => cyclic(s.id))) fail("Steps have a circular prerequisite");
 });
 export type OnboardingPlan = z.infer<typeof onboardingPlanSchema>;
 export type OnboardingStep = z.infer<typeof onboardingStepSchema>;
@@ -140,6 +157,8 @@ export const trainingStepSchema = z.object({
   route: z.string().optional(),
   /** learn_by_doing: the step completes only when the host reports this event */
   expectEvent: z.string().optional(),
+  /** Only accept expectEvent from the host's server, never from the browser. */
+  serverOnly: z.boolean().optional(),
 });
 
 export const quizQuestionSchema = z.object({
@@ -165,7 +184,8 @@ export const trainingLessonSchema = z
   .refine((l) => l.quiz.every((q) => q.correctIndex < q.options.length), {
     message: "correctIndex out of range",
   })
-  .refine((l) => l.steps.length > 0 || l.quiz.length > 0, { message: "A lesson needs steps or quiz questions" });
+  .refine((l) => l.steps.length > 0 || l.quiz.length > 0, { message: "A lesson needs steps or quiz questions" })
+  .refine((l) => new Set(l.steps.map((s) => s.id)).size === l.steps.length && new Set(l.quiz.map((q) => q.id)).size === l.quiz.length, { message: "Step and question ids must be unique" });
 export type TrainingLesson = z.infer<typeof trainingLessonSchema>;
 
 /* ------------------------------------- Agent config ---------------------------------------- */

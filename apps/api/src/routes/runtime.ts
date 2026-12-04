@@ -31,7 +31,7 @@ import {
   trainingLessons,
   trainingSessions,
 } from "@ablavo/database";
-import { overageSpendCents } from "@ablavo/billing";
+import { getPlan, overageSpendCents, planHasFeature } from "@ablavo/billing";
 import { type ProgressState, applySignal, personalize, planAppliesTo, restart, skipStep } from "@ablavo/onboarding-engine";
 import {
   type ActionDefinition,
@@ -52,6 +52,7 @@ import type { ProgressSignal } from "@ablavo/workflow-engine";
 import { requireAgent, requireAgentSession, requireSecretKey, requireUser } from "../lib/guards";
 import { parse, sse } from "../lib/http";
 import type { Ctx } from "../services/context";
+import { deleteEndUser, exportEndUser } from "../services/purge";
 
 type Runtime = Awaited<ReturnType<typeof requireAgentSession>>;
 
@@ -62,6 +63,7 @@ async function createAgentSession(
 ) {
   const { env, agent, identity } = opts;
   if (env.kind === "production" && !agent.publishedConfig) throw new AppError("conflict", "This agent has not been published to production yet");
+  if (env.kind === "production") await assertProductionEntitlement(ctx, env.orgId);
   await ctx.usage.assertAllowance(env.orgId, "agent_sessions");
 
   let tenantId: string | null = null;
@@ -100,6 +102,15 @@ async function createAgentSession(
   return { token, expiresAt: expiresAt.toISOString(), sessionId, endUserId: endUser!.id, environment: env.kind };
 }
 
+/** Publishing is a one-time gate, so the plan is checked again whenever a production session starts or is used. */
+async function assertProductionEntitlement(ctx: Ctx, orgId: string) {
+  const sub = await ctx.usage.subscription(orgId);
+  const plan = getPlan(sub?.plan);
+  // past_due keeps working while Stripe retries the payment (grace period); canceled and unpaid do not.
+  const inGoodStanding = !sub || ["active", "trialing", "past_due"].includes(sub.status);
+  if (!planHasFeature(plan, "production") || !inGoodStanding) throw new AppError("payment_required", "Production access requires an active paid plan");
+}
+
 async function track(ctx: Ctx, scope: { orgId: string; appId: string; environmentId?: string; endUserId?: string }, type: string, properties: Record<string, unknown> = {}) {
   await ctx.db.insert(analyticsEvents).values({ id: newId("evt"), orgId: scope.orgId, appId: scope.appId, environmentId: scope.environmentId ?? null, endUserId: scope.endUserId ?? null, type, properties });
 }
@@ -113,7 +124,13 @@ async function loadRuntime(ctx: Ctx, rt: Runtime) {
   const manifest = manifestRow ? manifestSchema.parse(manifestRow.content) : null;
   const principal = { roles: rt.session.identity.roles, permissions: rt.session.identity.permissions, entitlements: rt.session.identity.entitlements };
   const planRows = await ctx.db.select().from(onboardingPlans).where(and(eq(onboardingPlans.appId, rt.app.id), eq(onboardingPlans.status, "published")));
-  const plans = planRows.map((p) => ({ id: p.id, plan: onboardingPlanSchema.parse(p.content) })).filter((p) => planAppliesTo(p.plan, principal));
+  // A plan saved before workflow validation existed must not take the whole assistant down.
+  const plans = planRows
+    .flatMap((p) => {
+      const parsed = onboardingPlanSchema.safeParse(p.content);
+      return parsed.success ? [{ id: p.id, plan: parsed.data }] : [];
+    })
+    .filter((p) => planAppliesTo(p.plan, principal));
   const lessonRows = await ctx.db.select().from(trainingLessons).where(and(eq(trainingLessons.appId, rt.app.id), eq(trainingLessons.status, "published")));
   const lessons = lessonRows
     .map((l) => ({ id: l.id, lesson: trainingLessonSchema.parse(l.content) }))
@@ -166,7 +183,7 @@ async function applyProgressSignal(ctx: Ctx, rt: Runtime, signal: ProgressSignal
     const active = await ctx.db.select().from(trainingSessions).where(and(eq(trainingSessions.endUserId, rt.session.endUserId), eq(trainingSessions.status, "in_progress")));
     for (const ts of active) {
       const l = runtime.lessons.find((x) => x.id === ts.lessonId);
-      if (l) await advanceTraining(ctx, rt, ts, l.lesson, (s) => completeStep(l.lesson, s, { event: signal.event }));
+      if (l) await advanceTraining(ctx, rt, ts, l.lesson, (s) => completeStep(l.lesson, s, { event: signal.event, fromServer: signal.fromServer }));
     }
   }
   return completed;
@@ -189,10 +206,17 @@ async function advanceTraining(ctx: Ctx, rt: Runtime, ts: typeof trainingSession
 }
 
 /* ---------------------------------------------- Actions -------------------------------------------- */
+/** How long a user has to confirm exactly the action that was proposed to them. */
+const CONFIRMATION_TTL_MS = 10 * 60_000;
+
 async function runExecution(ctx: Ctx, rt: Runtime, executionId: string, runtime: Awaited<ReturnType<typeof loadRuntime>>, inputOverride?: Record<string, unknown>) {
   const [exe] = await ctx.db.select().from(actionExecutions).where(and(eq(actionExecutions.id, executionId), eq(actionExecutions.endUserId, rt.session.endUserId)));
   if (!exe) throw new AppError("not_found", "Action request not found");
   if (exe.status !== "pending_confirmation") return { id: exe.id, status: exe.status, output: exe.output, error: exe.error };
+  if (Date.now() - exe.createdAt.getTime() > CONFIRMATION_TTL_MS) {
+    await ctx.db.update(actionExecutions).set({ status: "cancelled", error: "Confirmation expired", completedAt: new Date() }).where(and(eq(actionExecutions.id, exe.id), eq(actionExecutions.status, "pending_confirmation")));
+    throw new AppError("conflict", "This confirmation has expired. Ask for the action again.");
+  }
   const actionRow = runtime.actionRows.find((a) => a.id === exe.actionId);
   const def = actionRow?.definition as unknown as ActionDefinition | undefined;
   const auth = def ? authorize(def, runtime.principal, { enabled: actionRow!.enabled, agentAllows: runtime.config.allowedActionKeys.includes(def.key) && runtime.config.capabilities.actions }) : { allowed: false as const, reason: "Action no longer available", code: "disabled" as const };
@@ -224,7 +248,8 @@ async function runExecution(ctx: Ctx, rt: Runtime, executionId: string, runtime:
     ctx.box.decrypt(rt.env.signingSecretEnc),
     ctx.fetch,
   );
-  const status = outcome.ok ? "succeeded" : "failed";
+  // "unknown": the host may or may not have done the work. It is never reported as success or as a clean failure.
+  const status = outcome.ok ? "succeeded" : outcome.unknown ? "unknown" : "failed";
   await ctx.db.update(actionExecutions).set({ status, output: outcome.output ?? null, error: outcome.error ?? null, durationMs: outcome.durationMs, completedAt: new Date() }).where(eq(actionExecutions.id, exe.id));
   await ctx.usage.record(rt.session.orgId, rt.app.id, "action_executions", 1, exe.id);
   await ctx.audit.log({
@@ -236,8 +261,8 @@ async function runExecution(ctx: Ctx, rt: Runtime, executionId: string, runtime:
     targetId: exe.id,
     metadata: def.auditPolicy === "full" ? { actionKey: def.key, input: v.value, output: outcome.output, error: outcome.error, status: outcome.status } : { actionKey: def.key, inputKeys: Object.keys(v.value), status: outcome.status },
   });
-  await track(ctx, scopeOf(rt), `action.${status}`, { actionKey: def.key, durationMs: outcome.durationMs });
-  await ctx.webhooks.emit(rt.session.orgId, status === "succeeded" ? "action.succeeded" : "action.failed", { executionId: exe.id, actionKey: def.key, endUserId: rt.session.endUserId });
+  await track(ctx, scopeOf(rt), status === "succeeded" ? "action.succeeded" : "action.failed", { actionKey: def.key, durationMs: outcome.durationMs, outcome: status });
+  await ctx.webhooks.emit(rt.session.orgId, status === "succeeded" ? "action.succeeded" : "action.failed", { executionId: exe.id, actionKey: def.key, endUserId: rt.session.endUserId, status });
   if (outcome.ok) await applyProgressSignal(ctx, rt, { type: "action", actionKey: def.key }, runtime);
   return { id: exe.id, status, output: outcome.output, error: outcome.error };
 }
@@ -251,6 +276,7 @@ async function externalIdOf(ctx: Ctx, endUserId: string) {
 const messageSchema = z.object({ message: z.string().min(1).max(4000), conversationId: z.string().optional(), context: clientContextSchema.optional() });
 
 async function handleTurn(ctx: Ctx, rt: Runtime, body: z.infer<typeof messageSchema>, onDelta?: (t: string) => void) {
+  if (rt.env.kind === "production") await assertProductionEntitlement(ctx, rt.session.orgId);
   const runtime = await loadRuntime(ctx, rt);
   const context = body.context ?? (rt.session.context as z.infer<typeof clientContextSchema>);
   if (body.context) await ctx.db.update(agentSessions).set({ context: body.context }).where(eq(agentSessions.id, rt.session.id));
@@ -550,13 +576,14 @@ export async function runtimeRoutes(app: FastifyInstance, ctx: Ctx) {
   /** Direct execution from host UI via the SDK. Confirmation rules still apply. */
   app.post("/v1/actions/execute", async (req, reply) => {
     const rt = await requireAgentSession(ctx, req);
-    const body = parse(z.object({ actionKey: z.string(), input: z.record(z.unknown()).default({}), confirmed: z.boolean().default(false) }), req.body);
+    // There is deliberately no "already confirmed" flag: confirmation is a second request bound to this stored input.
+    const body = parse(z.object({ actionKey: z.string(), input: z.record(z.unknown()).default({}) }), req.body);
     const runtime = await loadRuntime(ctx, rt);
     const a = runtime.authorizedActions.find((x) => x.def.key === body.actionKey);
     if (!a) throw new AppError("forbidden", "This action is not available to you");
     const id = newId("axe");
     await ctx.db.insert(actionExecutions).values({ id, orgId: rt.session.orgId, appId: rt.app.id, actionId: a.row.id, actionKey: a.def.key, sessionId: rt.session.id, endUserId: rt.session.endUserId, status: "pending_confirmation", input: body.input, idempotencyKey: `${id}:${randomToken(8)}` });
-    if (requiresConfirmation(a.def) && !body.confirmed) {
+    if (requiresConfirmation(a.def)) {
       return reply.code(409).send({ error: { code: "confirmation_required", message: "The user must confirm this action", details: { executionId: id } } });
     }
     return runExecution(ctx, rt, id, runtime);
@@ -689,8 +716,30 @@ export async function runtimeRoutes(app: FastifyInstance, ctx: Ctx) {
     const [agent] = await ctx.db.select().from(agents).where(eq(agents.id, session.agentId));
     const rt = { session, env, app: application, agent: agent! } as Runtime;
     await track(ctx, scopeOf(rt), "host.event", { name: body.event, ...body.properties, source: "server" });
-    const completed = await applyProgressSignal(ctx, rt, { type: "event", event: body.event }, await loadRuntime(ctx, rt));
+    const completed = await applyProgressSignal(ctx, rt, { type: "event", event: body.event, fromServer: true }, await loadRuntime(ctx, rt));
     return { ok: true, matched: true, completed };
+  });
+
+  /* ------------------------------------------ End-user data --------------------------------------- */
+  /** The host's server can export or erase one of its users, in the environment its key belongs to. */
+  const findEndUser = async (req: FastifyRequest) => {
+    const { env } = await requireSecretKey(ctx, req);
+    const [user] = await ctx.db.select().from(endUsers).where(and(eq(endUsers.environmentId, env.id), eq(endUsers.externalId, (req.params as { userId: string }).userId)));
+    if (!user) throw new AppError("not_found", "No data for that user in this environment");
+    return { env, user };
+  };
+
+  app.get("/v1/end-users/:userId", { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } }, async (req) => {
+    const { env, user } = await findEndUser(req);
+    await ctx.audit.log({ orgId: env.orgId, actorType: "api_key", actorId: env.appId, action: "end_user.exported", targetId: user.id });
+    return exportEndUser(ctx.db, user);
+  });
+
+  app.delete("/v1/end-users/:userId", { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } }, async (req) => {
+    const { env, user } = await findEndUser(req);
+    await deleteEndUser(ctx.db, user.id);
+    await ctx.audit.log({ orgId: env.orgId, actorType: "api_key", actorId: env.appId, action: "end_user.deleted", targetId: user.id });
+    return { ok: true };
   });
 }
 

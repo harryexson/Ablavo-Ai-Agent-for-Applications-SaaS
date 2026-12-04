@@ -9,6 +9,7 @@ import {
   endUserIdentitySchema,
   manifestSchema,
   onboardingPlanSchema,
+  orgRoles,
   trainingLessonSchema,
 } from "@ablavo/shared";
 import type { Config } from "./config";
@@ -20,8 +21,8 @@ const json = (s: z.ZodTypeAny) => zodToJsonSchema(s, { target: "openApi3", $refS
 
 const OPS: Op[] = [
   ["post", "/v1/auth/signup", "Create a developer account", "none", "Auth", z.object({ name: z.string(), email: z.string().email(), password: z.string() })],
-  ["post", "/v1/auth/login", "Sign in", "none", "Auth", z.object({ email: z.string(), password: z.string() })],
-  ["post", "/v1/auth/logout", "Sign out", "cookie", "Auth"],
+  ["post", "/v1/auth/login", "Sign in (code is required when two-factor is on; otherwise the error is mfa_required)", "none", "Auth", z.object({ email: z.string(), password: z.string(), code: z.string().optional() })],
+  ["post", "/v1/auth/logout", "Sign out (safe to call when already signed out)", "none", "Auth"],
   ["get", "/v1/auth/me", "Current user and organizations", "cookie", "Auth"],
   ["post", "/v1/auth/verify-email", "Verify email address", "none", "Auth", z.object({ token: z.string() })],
   ["post", "/v1/auth/password-reset/request", "Request password reset", "none", "Auth"],
@@ -54,6 +55,7 @@ const OPS: Op[] = [
   ["post", "/v1/applications/{appId}/knowledge/upload", "Upload a document (multipart)", "cookie", "Knowledge"],
   ["post", "/v1/knowledge/sources/{sourceId}/sync", "Trigger sync (portal, secret key, or x-sync-secret webhook)", "cookieOrSecretKey", "Knowledge"],
   ["post", "/v1/applications/{appId}/knowledge/search", "Test retrieval", "cookie", "Knowledge"],
+  ["get", "/v1/applications/{appId}/knowledge/coverage", "What the documentation mentions, and guide targets missing from the app map", "cookie", "Knowledge"],
   ["get", "/v1/applications/{appId}/manifests", "List manifest versions", "cookieOrSecretKey", "Manifests"],
   ["post", "/v1/applications/{appId}/manifests", "Create draft manifest", "cookieOrSecretKey", "Manifests", z.object({ content: manifestSchema })],
   ["post", "/v1/applications/{appId}/manifests/discover", "Propose manifest from OpenAPI/routes", "cookie", "Manifests"],
@@ -71,19 +73,90 @@ const OPS: Op[] = [
   ["post", "/v1/agent/actions/{executionId}/cancel", "Cancel a proposed action", "sessionToken", "Runtime"],
   ["post", "/v1/actions/execute", "Execute a registered action directly", "sessionToken", "Runtime"],
   ["get", "/v1/agent/onboarding", "Personalized onboarding plans", "sessionToken", "Runtime"],
-  ["post", "/v1/agent/onboarding/{planId}/steps/{stepId}/complete", "Complete a manual step", "sessionToken", "Runtime"],
-  ["post", "/v1/agent/onboarding/{planId}/steps/{stepId}/skip", "Skip an optional step", "sessionToken", "Runtime"],
+  ["post", "/v1/agent/onboarding/{planId}/steps/{stepId}/{op}", "Complete a manual step or skip an optional one (op: complete | skip)", "sessionToken", "Runtime"],
   ["get", "/v1/agent/training", "Lessons, history and recommendations", "sessionToken", "Runtime"],
   ["post", "/v1/agent/training/{lessonId}/start", "Start a lesson", "sessionToken", "Runtime"],
   ["post", "/v1/agent/training/sessions/{id}/answers", "Submit quiz answers", "sessionToken", "Runtime"],
   ["post", "/v1/agent/events", "Report a client event", "sessionToken", "Runtime"],
   ["post", "/v1/events", "Report a server-verified host event", "secretKey", "Runtime"],
+  ["get", "/v1/end-users/{userId}", "Export everything held about one of your users", "secretKey", "Runtime"],
+  ["delete", "/v1/end-users/{userId}", "Delete everything held about one of your users", "secretKey", "Runtime"],
   ["get", "/v1/applications/{appId}/analytics", "Analytics and knowledge gaps", "cookie", "Analytics"],
   ["get", "/v1/organizations/{orgId}/usage", "Usage against plan limits", "cookie", "Billing"],
   ["get", "/v1/plans", "Plan catalog", "none", "Billing"],
   ["get", "/v1/organizations/{orgId}/subscription", "Subscription and invoices", "cookie", "Billing"],
   ["post", "/v1/organizations/{orgId}/subscription/checkout", "Start Stripe checkout", "cookie", "Billing"],
   ["post", "/v1/billing/stripe/webhook", "Stripe webhook receiver", "none", "Billing"],
+  ["get", "/health", "Liveness", "none", "Operations"],
+  ["get", "/ready", "Readiness: 503 when the database is unreachable", "none", "Operations"],
+
+  ["post", "/v1/auth/resend-verification", "Send the verification email again", "cookie", "Auth"],
+  ["get", "/v1/account", "Your account", "cookie", "Account"],
+  ["patch", "/v1/account", "Update your name", "cookie", "Account", z.object({ name: z.string() })],
+  ["delete", "/v1/account", "Delete your account and any workspace only you belong to", "cookie", "Account", z.object({ password: z.string() })],
+  ["post", "/v1/account/password", "Change password and sign out other sessions", "cookie", "Account", z.object({ currentPassword: z.string(), newPassword: z.string() })],
+  ["post", "/v1/account/email", "Change email; the new address must be verified", "cookie", "Account", z.object({ email: z.string().email(), password: z.string() })],
+  ["post", "/v1/account/mfa/setup", "Start two-factor setup", "cookie", "Account", z.object({ password: z.string() })],
+  ["post", "/v1/account/mfa/enable", "Confirm a code and switch two-factor on; returns recovery codes once", "cookie", "Account", z.object({ code: z.string() })],
+  ["post", "/v1/account/mfa/disable", "Switch two-factor off", "cookie", "Account", z.object({ password: z.string(), code: z.string() })],
+  ["get", "/v1/account/sessions", "List signed-in sessions", "cookie", "Account"],
+  ["delete", "/v1/account/sessions/{id}", "Sign out one session", "cookie", "Account"],
+  ["get", "/v1/roles", "Workspace roles and permissions", "none", "Account"],
+  ["post", "/v1/contact", "Contact sales", "none", "Account", z.object({ name: z.string(), email: z.string().email(), company: z.string().optional(), size: z.string().optional(), message: z.string() })],
+
+  ["post", "/v1/organizations/{orgId}/client-workspaces", "Create an agency client workspace", "cookie", "Organizations", z.object({ name: z.string() })],
+  ["patch", "/v1/organizations/{orgId}/members/{userId}", "Change a member's role (only owners can change owners)", "cookie", "Organizations", z.object({ role: z.enum(orgRoles) })],
+  ["delete", "/v1/organizations/{orgId}/members/{userId}", "Remove a member, or leave", "cookie", "Organizations"],
+  ["get", "/v1/organizations/{orgId}/support-access", "List support-access grants", "cookie", "Organizations"],
+  ["delete", "/v1/organizations/{orgId}/support-access/{grantId}", "Revoke a support-access grant", "cookie", "Organizations"],
+  ["delete", "/v1/organizations/{orgId}/webhooks/{id}", "Delete a webhook endpoint", "cookie", "Webhooks"],
+
+  ["patch", "/v1/applications/{appId}", "Update an application", "cookie", "Applications", applicationInputSchema.partial()],
+  ["delete", "/v1/applications/{appId}", "Delete an application and its data", "cookie", "Applications"],
+  ["get", "/v1/environments/by-key/{pk}", "Look up an environment by publishable key", "cookie", "Environments"],
+  ["get", "/v1/agents/{agentId}", "Get an agent", "cookie", "Agents"],
+  ["delete", "/v1/agents/{agentId}", "Delete an agent", "cookie", "Agents"],
+
+  ["get", "/v1/knowledge/sources/{sourceId}", "Source with documents and sync history", "cookie", "Knowledge"],
+  ["patch", "/v1/knowledge/sources/{sourceId}", "Set manual, scheduled or webhook sync", "cookie", "Knowledge", z.object({ syncMode: z.enum(["manual", "scheduled", "webhook"]), syncIntervalMinutes: z.number().int().optional() })],
+  ["delete", "/v1/knowledge/sources/{sourceId}", "Delete a source and its indexed content", "cookie", "Knowledge"],
+
+  ["get", "/v1/applications/{appId}/onboarding/plans", "List onboarding plans", "cookie", "Onboarding"],
+  ["patch", "/v1/onboarding/plans/{id}", "Edit, publish or archive a plan", "cookie", "Onboarding"],
+  ["delete", "/v1/onboarding/plans/{id}", "Delete a plan", "cookie", "Onboarding"],
+  ["get", "/v1/applications/{appId}/training/lessons", "List training lessons", "cookie", "Training"],
+  ["patch", "/v1/training/lessons/{id}", "Edit, publish or archive a lesson", "cookie", "Training"],
+  ["delete", "/v1/training/lessons/{id}", "Delete a lesson", "cookie", "Training"],
+  ["get", "/v1/applications/{appId}/actions", "List registered actions", "cookieOrSecretKey", "Actions"],
+  ["patch", "/v1/actions/{actionId}", "Enable or disable an action", "cookie", "Actions", z.object({ enabled: z.boolean() })],
+  ["delete", "/v1/actions/{actionId}", "Delete an action", "cookie", "Actions"],
+
+  ["post", "/v1/demo/session", "Anonymous session on the public demo application", "none", "Runtime"],
+  ["get", "/v1/agent/conversations/{id}", "One of this user's conversations", "sessionToken", "Runtime"],
+  ["post", "/v1/agent/messages/{id}/feedback", "Rate an answer", "sessionToken", "Runtime", z.object({ value: z.enum(["up", "down"]) })],
+  ["post", "/v1/agent/onboarding/{planId}/{op}", "Start, pause, resume or restart a plan (op: start | pause | resume | restart)", "sessionToken", "Runtime"],
+  ["post", "/v1/agent/training/sessions/{id}/steps/{stepId}/complete", "Complete a lesson step", "sessionToken", "Runtime"],
+
+  ["get", "/v1/applications/{appId}/conversations", "List conversations", "cookie", "Analytics"],
+  ["get", "/v1/conversations/{id}/messages", "Messages in a conversation", "cookie", "Analytics"],
+
+  ["post", "/v1/organizations/{orgId}/subscription/portal", "Open the Stripe billing portal", "cookie", "Billing"],
+  ["post", "/v1/organizations/{orgId}/subscription/{op}", "Cancel at period end, or resume (op: cancel | resume)", "cookie", "Billing"],
+  ["put", "/v1/organizations/{orgId}/spending-cap", "Cap metered overage", "cookie", "Billing", z.object({ capCents: z.number().int().nullable() })],
+  ["post", "/v1/organizations/{orgId}/subscription/dev-change", "Switch plan without Stripe (refused in production)", "cookie", "Billing"],
+
+  ["get", "/v1/admin/overview", "Platform totals, queue and provider health", "cookie", "Platform operator"],
+  ["get", "/v1/admin/organizations", "Organizations (metadata only)", "cookie", "Platform operator"],
+  ["get", "/v1/admin/users", "Developer accounts", "cookie", "Platform operator"],
+  ["get", "/v1/admin/deployments", "Published agents", "cookie", "Platform operator"],
+  ["get", "/v1/admin/jobs", "Background jobs", "cookie", "Platform operator"],
+  ["post", "/v1/admin/jobs/{id}/retry", "Retry a failed job", "cookie", "Platform operator"],
+  ["get", "/v1/admin/audit-logs", "Platform audit events", "cookie", "Platform operator"],
+  ["get", "/v1/admin/security", "Security events and active support grants", "cookie", "Platform operator"],
+  ["get", "/v1/admin/costs", "AI usage and cost per customer (period=YYYY-MM)", "cookie", "Platform operator"],
+  ["get", "/v1/admin/revenue", "Revenue from received Stripe invoices", "cookie", "Platform operator"],
+  ["get", "/v1/admin/feature-flags", "Feature flags", "cookie", "Platform operator"],
+  ["put", "/v1/admin/feature-flags/{key}", "Set a feature flag", "cookie", "Platform operator", z.object({ enabled: z.boolean(), description: z.string().optional(), orgOverrides: z.record(z.boolean()).optional() })],
 ];
 
 const SECURITY: Record<Auth, Record<string, string[]>[]> = {
@@ -93,6 +166,9 @@ const SECURITY: Record<Auth, Record<string, string[]>[]> = {
   sessionToken: [{ agentSession: [] }],
   cookieOrSecretKey: [{ session: [] }, { secretKey: [] }],
 };
+
+/** Fastify route url → OpenAPI path template: `/x/:id` and `/x/:op(a|b)` become `/x/{id}` and `/x/{op}`. */
+export const toOpenApiPath = (url: string) => url.replace(/:(\w+)(\([^)]*\))?/g, "{$1}");
 
 export function openApiDocument(config: Config) {
   const paths: Record<string, Record<string, unknown>> = {};

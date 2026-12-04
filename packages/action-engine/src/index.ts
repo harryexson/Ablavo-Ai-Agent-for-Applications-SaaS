@@ -63,8 +63,9 @@ export function authorize(
   return { allowed: true };
 }
 
+/** Only low-risk actions may opt out of confirmation. Model output can never lower this. */
 export function requiresConfirmation(definition: ActionDefinition): boolean {
-  return definition.confirmation === "always" || definition.riskLevel === "high";
+  return definition.confirmation === "always" || definition.riskLevel !== "low";
 }
 
 export interface ExecutionRequest {
@@ -83,6 +84,8 @@ export interface ExecutionOutcome {
   error?: string;
   durationMs: number;
   outputValid: boolean;
+  /** The request may have reached the host, so the work may have happened. */
+  unknown?: boolean;
 }
 
 /**
@@ -115,20 +118,20 @@ export async function executeAction(
     try {
       json = text ? JSON.parse(text) : {};
     } catch {
-      return { ok: false, status: res.status, error: "Host returned a non-JSON response", durationMs: Date.now() - started, outputValid: false };
+      return { ok: false, status: res.status, error: "Host returned a non-JSON response", durationMs: Date.now() - started, outputValid: false, unknown: res.ok || res.status >= 500 };
     }
     if (!res.ok) {
-      return { ok: false, status: res.status, error: String(json.error ?? json.message ?? `Host responded ${res.status}`).slice(0, 500), durationMs: Date.now() - started, outputValid: false };
+      return { ok: false, status: res.status, error: String(json.error ?? json.message ?? `Host responded ${res.status}`).slice(0, 500), durationMs: Date.now() - started, outputValid: false, unknown: res.status >= 500 };
     }
     let outputValid = true;
     if (definition.outputSchema) {
       const v = ajv.compile({ ...definition.outputSchema });
       outputValid = v(json) as boolean;
     }
-    return { ok: outputValid, status: res.status, output: json, durationMs: Date.now() - started, outputValid, ...(outputValid ? {} : { error: "Host response did not match the declared output schema" }) };
+    return { ok: outputValid, status: res.status, output: json, durationMs: Date.now() - started, outputValid, ...(outputValid ? {} : { error: "Host response did not match the declared output schema", unknown: true }) };
   } catch (err) {
     const timedOut = err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
-    return { ok: false, status: 0, error: timedOut ? `Timed out after ${definition.timeoutMs}ms` : err instanceof Error ? err.message : String(err), durationMs: Date.now() - started, outputValid: false };
+    return { ok: false, status: 0, error: timedOut ? `Timed out after ${definition.timeoutMs}ms` : err instanceof Error ? err.message : String(err), durationMs: Date.now() - started, outputValid: false, unknown: true };
   }
 }
 

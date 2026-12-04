@@ -9,7 +9,7 @@ import swagger from "@fastify/swagger";
 import swaggerUi from "@fastify/swagger-ui";
 import Fastify, { type FastifyInstance } from "fastify";
 import { AppError } from "@ablavo/shared";
-import type { Database } from "@ablavo/database";
+import { type Database, sql } from "@ablavo/database";
 import type { Config } from "./config";
 import { openApiDocument } from "./openapi";
 import { applicationRoutes } from "./routes/applications";
@@ -27,6 +27,12 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 
 /** Routes the browser SDK calls from customer origins (validated per environment allowlist). */
 const RUNTIME_PREFIXES = ["/v1/agent/", "/v1/actions/execute", "/v1/demo/", "/sdk/"];
+
+declare module "fastify" {
+  interface FastifyInstance {
+    apiRoutes: { method: string; url: string }[];
+  }
+}
 
 export async function buildApp(config: Config, db: Database, overrides: Partial<Ctx> = {}): Promise<{ app: FastifyInstance; ctx: Ctx }> {
   const ctx = createContext(config, db, overrides);
@@ -48,6 +54,12 @@ export async function buildApp(config: Config, db: Database, overrides: Partial<
     }
   });
 
+  /** Every registered API route; tests compare this with the OpenAPI document so it cannot drift. */
+  const apiRoutes: { method: string; url: string }[] = [];
+  app.addHook("onRoute", (route) => {
+    for (const method of [route.method].flat()) if (method !== "HEAD" && method !== "OPTIONS") apiRoutes.push({ method, url: route.url });
+  });
+  app.decorate("apiRoutes", apiRoutes);
   await app.register(cookie);
   // Runtime APIs are bearer-token authenticated and callable from customer origins (checked against the
   // environment's allowlist in requireAgentSession). Dashboard APIs use cookies and only accept our own origins.
@@ -85,6 +97,16 @@ export async function buildApp(config: Config, db: Database, overrides: Partial<
   app.setNotFoundHandler((_req, reply) => reply.status(404).send({ error: { code: "not_found", message: "Route not found" } }));
 
   app.get("/health", async () => ({ ok: true, queue: ctx.queue.kind, storage: ctx.storage.kind, providers: ctx.gateway.healthReport().filter((p) => p.configured).map((p) => p.provider) }));
+  /** Readiness: 503 unless the dependencies a request needs are reachable. /health is liveness only. */
+  app.get("/ready", async (req, reply) => {
+    try {
+      await db.execute(sql`SELECT 1`);
+      return { ready: true, checks: { database: "ok" } };
+    } catch (err) {
+      req.log.error(err);
+      return reply.status(503).send({ ready: false, checks: { database: "unavailable" } });
+    }
+  });
   app.get("/openapi.json", async () => openApiDocument(config));
 
   /** The embeddable widget bundle (built by packages/widget). */

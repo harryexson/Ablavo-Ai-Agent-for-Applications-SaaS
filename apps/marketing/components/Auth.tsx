@@ -5,7 +5,7 @@ import { Alert, Button, Card, Field, Input, Logo } from "@ablavo/ui";
 const product = process.env.NEXT_PUBLIC_PRODUCT_NAME ?? "Ablavo";
 
 export class ApiError extends Error {
-  constructor(message: string, readonly details?: { path: string; message: string }[]) {
+  constructor(message: string, readonly details?: { path: string; message: string }[], readonly code?: string) {
     super(message);
   }
 }
@@ -14,7 +14,7 @@ export class ApiError extends Error {
 export async function post<T>(path: string, body: unknown): Promise<T> {
   const res = await fetch(`/api${path}`, { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const json = await res.json().catch(() => null);
-  if (!res.ok) throw new ApiError(json?.error?.message ?? `Request failed (${res.status})`, json?.error?.details);
+  if (!res.ok) throw new ApiError(json?.error?.message ?? `Request failed (${res.status})`, json?.error?.details, json?.error?.code);
   return json as T;
 }
 
@@ -52,6 +52,7 @@ const Quote = () => (
 
 export function LoginForm() {
   const [error, setError] = useState<string | null>(null);
+  const [needsCode, setNeedsCode] = useState(false);
   const [busy, setBusy] = useState(false);
   return (
     <Shell title="Sign in" subtitle="Welcome back." aside={<Quote />}>
@@ -63,11 +64,12 @@ export function LoginForm() {
           setBusy(true);
           setError(null);
           try {
-            await post("/v1/auth/login", { email: f.get("email"), password: f.get("password") });
+            await post("/v1/auth/login", { email: f.get("email"), password: f.get("password"), code: f.get("code") || undefined });
             const next = new URLSearchParams(location.search).get("next");
             location.href = next?.startsWith("/console") ? next : "/console";
           } catch (err) {
-            setError((err as Error).message);
+            if ((err as ApiError).code === "mfa_required") setNeedsCode(true);
+            else setError((err as Error).message);
             setBusy(false);
           }
         }}
@@ -87,6 +89,11 @@ export function LoginForm() {
         >
           <Input id="password" name="password" type="password" autoComplete="current-password" required />
         </Field>
+        {needsCode && (
+          <Field label="Authentication code" htmlFor="code" hint="From your authenticator app, or one of your recovery codes.">
+            <Input id="code" name="code" autoComplete="one-time-code" required autoFocus />
+          </Field>
+        )}
         <Button type="submit" size="lg" loading={busy}>
           Sign in
         </Button>

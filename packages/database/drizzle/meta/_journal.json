@@ -15,6 +15,13 @@
       "when": 1795125197994,
       "tag": "0001_billing_interval",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795735816731,
+      "tag": "0002_high_moondragon",
+      "breakpoints": true
     }
   ]
 }

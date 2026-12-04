@@ -2,6 +2,7 @@ import { SecretBox } from "@ablavo/auth";
 import { StripeClient, stripeConfigFromEnv } from "@ablavo/billing";
 import { type Database, EMBEDDING_DIMENSIONS } from "@ablavo/database";
 import { type EmbeddingProvider, type ModelGateway, createEmbeddingsFromEnv, createGatewayFromEnv } from "@ablavo/model-gateway";
+import { publicFetch } from "@ablavo/knowledge-engine";
 import type { Config } from "../config";
 import { AuditService } from "./audit";
 import { EmailService } from "./email";
@@ -41,7 +42,8 @@ export function createContext(config: Config, db: Database, overrides: Partial<C
     email: new EmailService(config),
     audit: new AuditService(db),
     usage: new UsageService(db),
-    fetch: globalThis.fetch.bind(globalThis),
+    // Used only for customer-supplied URLs (action endpoints and webhooks).
+    fetch: config.allowPrivateFetch ? globalThis.fetch.bind(globalThis) : publicFetch,
     ...overrides,
   } as Ctx;
   ctx.webhooks = overrides.webhooks ?? new WebhookService(ctx);

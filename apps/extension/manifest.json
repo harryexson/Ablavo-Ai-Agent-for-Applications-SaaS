@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Ablavo Workflow Recorder",
+  "version": "0.1.0",
+  "description": "Record a workflow you choose to document. Nothing is captured until you press Start, and typed values are never recorded.",
+  "minimum_chrome_version": "116",
+  "action": { "default_title": "Ablavo recorder", "default_popup": "popup.html" },
+  "background": { "service_worker": "background.js", "type": "module" },
+  "permissions": ["activeTab", "scripting", "storage", "tabCapture", "offscreen", "downloads"],
+  "host_permissions": [],
+  "optional_host_permissions": [],
+  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'self'" }
+}

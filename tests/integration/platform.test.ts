@@ -297,6 +297,8 @@ describe("platform end-to-end", () => {
   });
 
   it("processes signed Stripe webhooks idempotently", async () => {
+    // A failed invoice only makes sense for a workspace that has a subscription.
+    await handle.db.execute(`UPDATE subscriptions SET stripe_subscription_id = 'sub_e2e' WHERE org_id = '${dev.orgId}'` as never);
     const event = { id: "evt_1", type: "invoice.payment_failed", data: { object: { customer: "cus_x", metadata: { org_id: dev.orgId } } } };
     const body = JSON.stringify(event);
     expect((await call("POST", "/v1/billing/stripe/webhook", { body: event, headers: { "stripe-signature": "t=1,v1=bad" } })).status).toBe(401);

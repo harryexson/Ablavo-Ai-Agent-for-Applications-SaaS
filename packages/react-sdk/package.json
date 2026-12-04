@@ -5,8 +5,31 @@
   "type": "module",
   "main": "./src/index.tsx",
   "types": "./src/index.tsx",
-  "exports": { ".": "./src/index.tsx" },
-  "dependencies": { "@ablavo/sdk": "workspace:*", "@ablavo/widget": "workspace:*" },
-  "peerDependencies": { "react": ">=18" },
-  "devDependencies": { "@types/react": "^19.0.0", "react": "^19.0.0" }
+  "exports": {
+    ".": "./src/index.tsx"
+  },
+  "dependencies": {
+    "@ablavo/sdk": "workspace:*",
+    "@ablavo/widget": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "react": "^19.0.0"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "main": "./dist/esm/index.js",
+    "types": "./dist/types/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./dist/types/index.d.ts",
+        "import": "./dist/esm/index.js"
+      }
+    }
+  }
 }

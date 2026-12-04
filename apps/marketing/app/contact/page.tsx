@@ -10,7 +10,7 @@ export default function Contact() {
     <main className="mx-auto grid max-w-5xl gap-12 px-4 py-16 sm:px-6 lg:grid-cols-2 lg:py-24">
       <div>
         <h1 className="font-display text-4xl font-extrabold tracking-tight text-ink">Talk to sales</h1>
-        <p className="mt-4 text-lg text-ink-2">Enterprise security reviews, volume pricing, custom AI providers, SSO and agency partnerships.</p>
+        <p className="mt-4 text-lg text-ink-2">Enterprise security reviews, volume pricing and agency partnerships.</p>
       </div>
       {state === "sent" ? (
         <Alert tone="ok">Thanks — we'll get back to you within one business day.</Alert>

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { CodeBlock } from "@ablavo/ui";
 
-export const metadata: Metadata = { title: "Developer platform", description: "REST API, JavaScript, React and React Native SDKs, an embeddable widget and signed action webhooks." };
+export const metadata: Metadata = { title: "Developer platform", description: "REST API, JavaScript and React SDKs, an embeddable widget and signed action webhooks. React Native in preview." };
 const API = process.env.NEXT_PUBLIC_API_URL || "https://api.yourdomain.com";
 
 const SECTIONS: { id: string; title: string; body: string; label: string; code: string }[] = [
@@ -105,7 +105,7 @@ export default function Developers() {
           {[
             ["@ablavo/sdk", "Framework-agnostic browser client: chat, streaming, onboarding, training, actions, events"],
             ["@ablavo/react", "AgentProvider, useAgent, useAgentContext, useOnboarding, useTraining, AgentWidget, TrainingOverlay"],
-            ["@ablavo/react-native", "Expo / React Native provider, chat UI, screen context and highlight targets"],
+            ["@ablavo/react-native", "Preview, not yet verified on devices: Expo / React Native provider, chat UI, screen context and highlight targets"],
             ["widget.js", "Drop-in floating, side-panel or full-screen assistant with theming, voice and localization"],
           ].map(([name, desc]) => (
             <li key={name} className="rounded-xl border border-line p-4">

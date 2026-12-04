@@ -33,11 +33,11 @@ export function nextStep(lesson: TrainingLesson, state: TrainingState) {
  * Advances a step. Steps that expect a host event (learn-by-doing) can only be completed by that
  * event, so a user cannot click "next" past a task they did not actually perform.
  */
-export function completeStep(lesson: TrainingLesson, state: TrainingState, input: { stepId?: string; event?: string }): TrainingState {
+export function completeStep(lesson: TrainingLesson, state: TrainingState, input: { stepId?: string; event?: string; fromServer?: boolean }): TrainingState {
   if (state.status !== "in_progress") return state;
   let stepId = input.stepId;
   if (input.event) {
-    stepId = lesson.steps.find((s) => s.expectEvent === input.event && !state.completedSteps.includes(s.id))?.id;
+    stepId = lesson.steps.find((s) => s.expectEvent === input.event && (!s.serverOnly || input.fromServer === true) && !state.completedSteps.includes(s.id))?.id;
     if (!stepId) return state;
   } else {
     const step = lesson.steps.find((s) => s.id === stepId);

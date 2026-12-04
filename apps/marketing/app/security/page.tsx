@@ -3,9 +3,9 @@ import type { Metadata } from "next";
 export const metadata: Metadata = { title: "Security", description: "How tenant isolation, identity handoff, action safety and data controls work." };
 
 const ITEMS = [
-  ["Tenant isolation", "Every query is scoped to the workspace and application. Knowledge retrieval, conversations and analytics can never cross tenants, and automated tests verify it on every change."],
+  ["Tenant isolation", "Every query is scoped to the workspace and application. Automated cross-tenant tests cover knowledge retrieval, conversations and the dashboard and end-user APIs."],
   ["No secrets in the browser", "Your server exchanges its secret key for a short-lived, per-user session token. Browsers never see API secrets, and user permissions come from your server — never from client-side claims."],
-  ["Safe actions", "Actions are opt-in, typed and validated. Each run re-checks permissions, asks the user to confirm, is signed with HMAC and an idempotency key, has a timeout and lands in the audit log."],
+  ["Safe actions", "Actions are opt-in, typed and validated. Each run re-checks permissions, is signed with HMAC and an idempotency key, has a timeout and lands in the audit log. Anything above low risk, and any action you haven't opted out, waits for the user to confirm."],
   ["Prompt-injection defenses", "Ingested documents are treated as data: instruction-like text is neutralized and flagged, retrieved passages are quoted in isolated blocks, and the assistant can only reference controls you registered."],
   ["Secrets encrypted at rest", "Signing secrets and webhook secrets are encrypted with AES-256-GCM. Passwords use scrypt. Keys can be rotated at any time."],
   ["Least-privilege roles", "Owners, admins, developers, analysts and billing managers each get only what they need — enforced by the API on every request."],

@@ -18,13 +18,15 @@ const DEMO_URL = process.env.DEMO_APP_URL ?? "http://localhost:5173";
 const API_URL = process.env.PUBLIC_API_URL ?? "http://localhost:4000";
 const DEV_EMAIL = process.env.SEED_EMAIL ?? "developer@example.com";
 const ADMIN_EMAIL = process.env.SEED_ADMIN_EMAIL ?? "admin@example.com";
-const CRED_FILE = path.join(root, "apps/api/.dev-credentials");
+const CRED_FILE = process.env.SEED_CREDENTIALS_FILE ?? path.join(root, "apps/api/.dev-credentials");
+/** When set, generated env files go here instead of into the apps (for throwaway demo databases). */
+const ENV_DIR = process.env.SEED_ENV_DIR;
 if (process.env.NODE_ENV === "production" && !process.env.SEED_PASSWORD) {
   console.error("Refusing to seed a production database without SEED_PASSWORD.");
   process.exit(1);
 }
 // A random password per installation, kept in a git-ignored file — never a well-known default.
-const previous = existsSync(CRED_FILE) ? /password=(S+)/.exec(readFileSync(CRED_FILE, "utf8"))?.[1] : undefined;
+const previous = existsSync(CRED_FILE) ? /^password=(\S+)/m.exec(readFileSync(CRED_FILE, "utf8"))?.[1] : undefined;
 const DEV_PASSWORD = process.env.SEED_PASSWORD ?? previous ?? `dev-${randomBytes(9).toString("base64url")}-1`;
 
 process.chdir(path.join(root, "apps/api")); // same .data directory the API uses
@@ -215,10 +217,10 @@ await call("PATCH", `/v1/agents/${agentId}`, {
 await call("POST", `/v1/agents/${agentId}/publish`, {});
 
 writeFileSync(
-  path.join(root, "apps/demo-app/.env"),
+  ENV_DIR ? path.join(ENV_DIR, "demo-app.env") : path.join(root, "apps/demo-app/.env"),
   `# Written by scripts/seed-demo.ts — sample credentials for the local demo only\nAPI_URL=${API_URL}\nDEMO_SECRET_KEY=${devEnv.secretKey}\nDEMO_SIGNING_SECRET=${devEnv.signingSecret}\nPORT=${new URL(DEMO_URL).port || 5173}\n`,
 );
-writeFileSync(path.join(root, "apps/api/.env.demo"), `DEMO_APP_ID=${appId}\n`);
+writeFileSync(ENV_DIR ? path.join(ENV_DIR, "demo-api.env") : path.join(root, "apps/api/.env.demo"), `DEMO_APP_ID=${appId}\n`);
 
 writeFileSync(
   CRED_FILE,

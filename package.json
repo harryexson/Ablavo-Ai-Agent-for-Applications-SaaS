@@ -22,7 +22,9 @@
     "db:generate": "pnpm --filter @ablavo/database generate",
     "seed": "tsx scripts/seed-demo.ts",
     "widget:build": "pnpm --filter @ablavo/widget build",
-    "stripe:setup": "tsx scripts/stripe-setup.ts"
+    "stripe:setup": "tsx scripts/stripe-setup.ts",
+    "sdk:build": "node scripts/build-sdks.mjs",
+    "sdk:verify": "node scripts/build-sdks.mjs --verify"
   },
   "devDependencies": {
     "@biomejs/biome": "^1.9.4",
@@ -32,5 +34,11 @@
     "turbo": "^2.3.3",
     "typescript": "^5.7.2",
     "vitest": "^3.2.4"
+  },
+  "pnpm": {
+    "overrides": {
+      "postcss@<8.5.23": "^8.5.23",
+      "cross-spawn@>=7.0.0 <7.1.0": "^7.1.0"
+    }
   }
 }
