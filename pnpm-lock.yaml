@@ -201,6 +201,8 @@ importers:
         specifier: ^5.7.2
         version: 5.9.3
 
+  apps/extension: {}
+
   apps/marketing:
     dependencies:
       '@ablavo/auth':
@@ -406,6 +408,10 @@ importers:
         specifier: ^19.0.0
         version: 19.3.1
 
+  packages/recorder: {}
+
+  packages/redaction: {}
+
   packages/shared:
     dependencies:
       zod:
@@ -426,6 +432,10 @@ importers:
       react:
         specifier: ^19.0.0
         version: 19.3.1
+
+  packages/video-pipeline: {}
+
+  packages/voice: {}
 
   packages/widget:
     dependencies:

@@ -15,10 +15,10 @@ Status key: VERIFIED (named test/run supports it), PARTIAL (built, incomplete or
 | 5 | Personalized AI onboarding | VERIFIED (core) | ONBOARDING_ENGINE_AUDIT.md; engines.test.ts |
 | 6 | AI implementation / configuration agent | MISSING | IMPLEMENTATION_ENGINE_AUDIT.md |
 | 7 | Interactive training and product tours | PARTIAL | TRAINING_ENGINE_AUDIT.md |
-| 8 | AI video documentation studio | MISSING | VIDEO_DOCUMENTATION_AUDIT.md |
-| 9 | Browser extension and workflow recorder | MISSING | BROWSER_EXTENSION_AUDIT.md |
-| 10 | Automated tutorial generation | MISSING | VIDEO_DOCUMENTATION_AUDIT.md |
-| 11 | Voice AI assistant | PARTIAL (browser) | VOICE_AI_AUDIT.md; widget speech APIs |
+| 8 | AI video documentation studio | MISSING (components PARTIAL) | VIDEO_DOCUMENTATION_AUDIT.md; processing core and captions exist, no studio, storage or API |
+| 9 | Browser extension and workflow recorder | PARTIAL (never run in Chrome) | BROWSER_EXTENSION_AUDIT.md; extension.test.ts, recorder.test.ts |
+| 10 | Automated tutorial generation | PARTIAL | Guide and captions from reviewed steps (recorder.test.ts); no AI narration or editor |
+| 11 | Voice AI assistant | PARTIAL | VOICE_AI_AUDIT.md; session logic tested with fakes, browser speech in widget, no server provider |
 | 12 | Authorized action execution | VERIFIED (core) | ACTION_ENGINE_AUDIT.md; SEC-05/06/07 |
 | 13 | Workflow / durable task engine | PARTIAL | WORKFLOW_ENGINE_AUDIT.md; WF-01 |
 | 14 | Developer API and SDK platform | PARTIAL | SDK_AND_API_AUDIT.md; sdk:verify, openapi.test.ts |
@@ -45,10 +45,10 @@ Status key: VERIFIED (named test/run supports it), PARTIAL (built, incomplete or
 | 20 | Onboarding | VERIFIED (core) | ONBOARDING_ENGINE_AUDIT.md |
 | 21 | Implementation assistance | MISSING | IMPLEMENTATION_ENGINE_AUDIT.md |
 | 22–23 | Training modes and UI guidance | PARTIAL | TRAINING_ENGINE_AUDIT.md |
-| 24,29,30,31 | Video studio, tutorial gen, publication, delivery | MISSING | VIDEO_DOCUMENTATION_AUDIT.md |
-| 25,26 | Browser extension, workflow capture | MISSING | BROWSER_EXTENSION_AUDIT.md |
-| 27 | Video processing pipeline | MISSING | VIDEO_PROCESSING_AUDIT.md |
-| 28 | Privacy redaction | MISSING | PRIVACY_REDACTION_AUDIT.md |
+| 24,29,30,31 | Video studio, tutorial gen, publication, delivery | MISSING (components PARTIAL) | VIDEO_DOCUMENTATION_AUDIT.md |
+| 25,26 | Browser extension, workflow capture | PARTIAL | BROWSER_EXTENSION_AUDIT.md; no upload path, never run in Chrome, step detection not evaluated on real recordings |
+| 27 | Video processing pipeline | PARTIAL | VIDEO_PROCESSING_AUDIT.md; 16 real-ffmpeg tests; no worker, queue, storage or API |
+| 28 | Privacy redaction | PARTIAL | PRIVACY_REDACTION_AUDIT.md; detection + pixel burn-in tested; no OCR engine or review UI |
 | 32 | Learning management center | MISSING | TRAINING_ENGINE_AUDIT.md |
 | 33,34 | Voice, multilingual | PARTIAL | VOICE_AI_AUDIT.md |
 | 35 | Authorized action engine | VERIFIED (core) | ACTION_ENGINE_AUDIT.md |
@@ -83,10 +83,10 @@ Status key: VERIFIED (named test/run supports it), PARTIAL (built, incomplete or
 | C Contextual intelligence | PARTIAL | Context affects answers (platform.test.ts); not multi-page browser test |
 | D Implementation assistance | MISSING | No implementation engine |
 | E Interactive training | PARTIAL | First step seen in browser; full lesson not run |
-| F Video documentation | MISSING | No studio |
-| G Privacy redaction | MISSING | No redaction |
+| F Video documentation | MISSING | Cannot be run end to end: no recording upload, studio or playback. Only the processing and caption pieces run |
+| G Privacy redaction | PARTIAL | Synthetic sensitive text is detected and burned out of a real video; no OCR from real frames, no review step, no restricted storage |
 | H Authorized actions | VERIFIED | security.test.ts: authorized and unauthorized paths |
-| I Voice assistance | MISSING (not tested) | Browser speech exists; not device-tested |
+| I Voice assistance | PARTIAL | Session logic tested with fakes; no real speech provider and no device test |
 | J Commercial SaaS | BLOCKED | Stripe never exercised (EXT-02) |
 | K Tenant isolation | VERIFIED | isolation.test.ts |
 | L Durable workflow recovery | MISSING | Not run; no Redis-backed durability |

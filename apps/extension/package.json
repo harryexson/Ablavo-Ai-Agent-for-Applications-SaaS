@@ -1,0 +1,8 @@
+{
+  "name": "@ablavo/extension",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Chrome (Manifest V3) workflow recorder. Not published.",
+  "scripts": { "build": "node ../../scripts/build-extension.mjs" },
+  "dependencies": {}
+}

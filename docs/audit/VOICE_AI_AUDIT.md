@@ -1,19 +1,22 @@
 # Voice AI assistant audit
 
-Scope: sections 33, 34. Code: `packages/widget/src/index.ts` (lines 207, 495–525, 602).
+Scope: sections 33, 34. Code: `packages/widget/src/index.ts` (browser speech, lines 207, 495–525, 602) and, added 2026-12-03, `packages/voice/src/index.ts`. Tests: `packages/voice/src/voice.test.ts` (10).
 
 | Requirement | Status | Evidence |
 |---|---|---|
-| Text-to-speech | PARTIAL | Browser `speechSynthesis` with the agent's language (widget line 207, 495) — gated on `agent.capabilities.voice` |
-| Speech-to-text | PARTIAL | Browser `SpeechRecognition` / `webkitSpeechRecognition` (widget line 512) — gated on the voice capability |
-| Interruptions | PARTIAL | `speechSynthesis.cancel()` on new input (line 525) |
-| Text fallback | VERIFIED | Voice is additive; the text path is unchanged and used when the browser lacks the APIs |
-| Server STT/TTS providers, streaming voice, voice selection | MISSING | No provider-side speech in the model gateway |
-| Voice usage metering | MISSING | Voice minutes are not metered (noted in the feature matrix) |
-| Recording disclosures | MISSING | No explicit disclosure UI |
-| Same knowledge/context/permissions/confirmation as text | VERIFIED (inherited) | Voice uses the same widget message path, so it inherits context and action confirmation |
-| Tested on physical devices | MISSING | Not tested; per section 33 it cannot be called native-voice-ready without device testing |
+| Browser text-to-speech and speech-to-text in the widget | PARTIAL | `speechSynthesis` / `SpeechRecognition` behind `agent.capabilities.voice`; not tested on devices |
+| Session state machine: listening, thinking, speaking, reconnecting, text-only, ended | VERIFIED | voice.test.ts |
+| Interruption cancels the in-flight reply | VERIFIED | Test aborts a pending answer and confirms nothing is delivered |
+| Reconnection with a bound, then text-only fallback | VERIFIED | Test |
+| Text fallback when speech output fails (answer still delivered) | VERIFIED | Test |
+| Same agent pipeline as text (knowledge, context, permissions, confirmations) | VERIFIED (by design) | The session calls one injected `ask` function; wiring it to the real agent endpoint is not done |
+| Usage metering without double counting | VERIFIED | Deterministic idempotency keys; `totalSeconds` ignores repeats. Not connected to the usage service or plan limits |
+| Transcripts stored redacted; agent receives the original words | VERIFIED | Test |
+| Oversized audio rejected before the provider is called | VERIFIED | Test |
+| Recording disclosure text | PARTIAL | `VOICE_DISCLOSURE` exists; no UI shows it |
+| Server speech-to-text / text-to-speech providers, streaming audio, voice selection | **MISSING** | Only the `SpeechToText` and `TextToSpeech` interfaces exist. **No provider adapter is written and none has been connected to a real service.** The tests use in-memory fakes and prove session logic only |
+| Tested on physical devices | MISSING | Not tested |
 
-**Multilingual (section 34):** PARTIAL — the agent has a configurable language and the widget passes it to speech; `packages/widget/src/i18n.ts` localizes the widget chrome. Translated training instructions, captions and narration are not built.
+**Multilingual (section 34):** PARTIAL, unchanged — language setting passed to speech, widget chrome localized (`packages/widget/src/i18n.ts`); translated training, captions and narration are not built.
 
-**Overall: PARTIAL (browser-only).** Usable browser speech exists behind a capability flag; server-side voice, metering, disclosures and device verification do not.
+**Overall: PARTIAL.** The conversation logic around voice is now real and tested. No speech vendor is connected, so no voice request has ever reached a real recognizer or synthesizer from the server side.

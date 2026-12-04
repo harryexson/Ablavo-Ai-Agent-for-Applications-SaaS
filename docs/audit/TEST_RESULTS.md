@@ -15,6 +15,23 @@ Two sources. **GitHub Actions** (Ubuntu, Node 22) is the authoritative run: work
 | `ai-evaluation`: `pnpm eval` | **Failed, as expected with the offline stand-in model.** security 8/8, grounded 7/8, attribution 8/8, unsupported-question refusal 4/6 (threshold 80%), context 1/2, tool selection 4/4. Failing cases: `known:create-project`, `unknown:2`, `unknown:6`, `context:team-page`. Thresholds were not loosened. |
 | Vercel check `ablavo-preview` | **Failed:** "Project framework is set to services, but no services are declared." This is a setting on that Vercel project, not a code defect. Not changed. |
 
+## Video, redaction, recorder, extension and voice modules (added after the GitHub run above)
+
+Run **locally only** so far, one file at a time; GitHub CI has not yet run them. A type check of just these files passed; the full-project type check runs out of memory on this PC, so CI will be the first full check.
+
+| Test file | Tests | Result |
+|---|---|---|
+| `packages/redaction/src/redaction.test.ts` | 10 | Passed |
+| `packages/recorder/src/recorder.test.ts` | 13 | Passed |
+| `packages/video-pipeline/src/video-pipeline.test.ts` (real ffmpeg 9.0.2 on generated clips) | 16 | Passed |
+| `tests/integration/extension.test.ts` | 8 | Passed |
+| `packages/voice/src/voice.test.ts` | 10 | Passed |
+| **Total** | **57** | **57 passed, 0 failed, 0 skipped locally** |
+
+Problems the tests caught and that were fixed in the code: the redaction re-check flagged its own `[REDACTED:…]` markers (fixed in the detector); two TypeScript narrowing errors in the voice session. Test-design fixes: a test regex matched the content script's own comment; two ffmpeg cases crashed on this machine's low memory and were rewritten to use a real-time source.
+
+Facts to keep in mind: the voice tests use in-memory fake speech providers; the extension tests do not load Chrome; step detection is tested on a hand-written event list; redaction uses synthetic data. The CI workflow now installs ffmpeg and the video test throws if ffmpeg is missing in CI.
+
 ## Earlier local results (before the later features; kept for history)
 
 | Command or check | Result |

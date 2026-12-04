@@ -1,0 +1,21 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Ablavo recorder</title>
+<style>
+  body { font: 14px system-ui, sans-serif; width: 280px; margin: 0; padding: 14px; color: #111; background: #fff; }
+  @media (prefers-color-scheme: dark) { body { color: #eee; background: #1b1b1b; } }
+  h1 { font-size: 15px; margin: 0 0 6px; }
+  p { margin: 6px 0; color: #555; font-size: 12px; line-height: 1.4; }
+  @media (prefers-color-scheme: dark) { p { color: #aaa; } }
+  label { display: flex; gap: 6px; align-items: center; margin: 10px 0; }
+  button { width: 100%; padding: 9px; font: 600 14px system-ui; border-radius: 8px; border: 0; cursor: pointer; }
+  #go { background: #b42318; color: #fff; }
+  #go.stop { background: #333; }
+  #msg { min-height: 1.2em; font-size: 12px; }
+</style>
+<h1>Record a workflow</h1>
+<p>Records the current tab only after you press Start. Typed values, passwords and form contents are never recorded. A red badge shows on the page while recording.</p>
+<label><input type="checkbox" id="mic" /> Include microphone narration</label>
+<button id="go">Start recording</button>
+<p id="msg" role="status"></p>
+<script src="popup.js"></script>
